@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
+Change values, exactly, without ever touching the opened file.
+
+### Added
+
+- Edit values in the grid: select a cell and press Enter (or F2, or double-click), type, and
+  press Enter. Delete empties the selected cells; paste a block, fill down with Ctrl+D or drag
+  the fill handle. The right-click menu also sets empty text (""), sets values for a whole
+  column (a value, empty, or a formula, on every row or the rows that match), deletes the
+  selected rows and adds a row.
+- Edits are exact: long IDs, leading zeros and decimals keep every digit, nothing else in the
+  row changes, and a value that doesn't fit its column is refused with the reason.
+- The edits bar shows what changed, with Undo, Review (each change, old → new, in the Clean
+  panel, where each can be undone), Save as new file, Save the fix and Discard. Edited cells
+  are marked in a corner. Ctrl+Z undoes the last change, edit or filter.
+- Edits can find their rows by a key column instead of the row number, so they follow their
+  rows into a new version of the file; the key is checked for repeated and empty values.
+- Save the fix itself: as SQL (UPDATE, DELETE and INSERT statements) or as a CSV list of
+  changes, to review or to apply elsewhere.
+- Bad lines: every line of a CSV that doesn't fit its columns, with its line number, the
+  reason and the line as written, from "Show bad lines…", from the error when a file can't
+  be opened, or from the toolbar while bad rows are ignored. Copy them, save the list, or fix
+  a line and add it as a row.
+
+### Changed
+
+- DataLiq never saves over a file open in it, or over one another app (Excel, LibreOffice…)
+  has open: it says so and asks for another name. A file being replaced is locked until the
+  new one is in place, and files are locked for reading while DataLiq reads them, so another
+  app can't change them half-way.
+- The cell menu puts editing right after copying.
+- Building from source needs Rust 1.89 or newer.
+
 ## [2.0.0] - 2026-11-19
 
 A window that behaves like a code editor's: nothing spills out of it, scroll bars only where

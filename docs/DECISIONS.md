@@ -1490,3 +1490,111 @@ as in code editors and browsers' address bars (`CommandSearch`).
 - The focus never leaves the box while the list shows: clicking an action
   or the list's scroll bar keeps it there; Tab or a click elsewhere closes
   the list.
+
+## D87 — Edits are cleaning steps, and are only ever saved as a new file
+
+Values can be changed now: typed into cells, pasted, filled down, set for a
+whole column ("Set values"), and rows deleted or added. DataLiq still never
+writes to a file it opened: edits are steps of the tab's recipe (D39), like
+trimming or renaming, and the edited rows are saved with Export, as a new
+file. So undo, the Clean panel, recipes, scripts, the session and
+workspaces all carry edits as they are, and the opened file and its cached
+copy stay as they were.
+
+- **Steps.** `editCells` (values by cell), `setValues` (a value, empty, or
+  a SQL formula, on every row or the rows a filter matches; rows the filter
+  can't tell keep theirs), `deleteRows` and `addRows` (after the others).
+  Typed values are text read with `CAST` into the column's own type, after
+  a check that names the first one that doesn't fit ("12,5 €" is not a
+  valid DOUBLE value for "amount"); nothing is converted silently. Columns
+  holding nested values can't be typed into.
+- **Which row.** An edit names its row by position among the step's rows
+  (from 0, in their order), or, when the user picks a key column, by the
+  key's value: such edits follow their rows into another version of the
+  file, and the key is checked for shared and empty values. Rows keep their
+  order: each step numbers its input rows and orders by that number again
+  (a join can reorder them).
+- **Merging.** Values typed one after another go into the recipe's last
+  step while it is an edit with the same key, so its positions stay those
+  of the rows on screen; a cell edited back to its first value is no edit.
+  Positions in a step depend on the steps before it: the edits bar says so
+  when there are cleaning steps before the edits, and suggests a key.
+- **Exact.** The editor holds the cell's exact text (long integers and
+  decimals with every digit, NULL as an empty box), and every value not
+  edited, and the order of the rows, come out of the step unchanged
+  (tested with 2^53 + 1, the largest BIGINT, leading zeros, a 22-digit
+  decimal). Empty text and NULL stay apart: the editor's empty box is NULL,
+  and "Set to empty text" writes "".
+- **The fix itself** can be saved too: as SQL (UPDATE, DELETE and INSERT
+  for edits by key; edits by row number as comments, a table has no row
+  numbers) or as a CSV list of changes (change, row, key, column, old,
+  new), for review or to apply in a pipeline.
+- **Undo.** Ctrl+Z undoes the last kind of change made, an edit or a
+  filter (`undoFirst`), so typing a value and pressing Ctrl+Z takes it back
+  without the Clean panel open.
+
+## D88 — Finding the row of a view cell; the grid's editing callbacks
+
+The grid shows a view (filtered, sorted) of the tab's rows, read in pages;
+pages don't carry row numbers, and adding a hidden column to views would
+reach every reader of a view (exports, the SQL table, copy). So the row is
+looked up when an edit is made: `row_refs` builds the same view over the
+rows numbered (`rowid` for tables, which the view's sort already breaks
+ties by; `row_number()` otherwise) and returns, for view rows
+`[start, end)`, each row's position, key value and current values as text,
+with `LIMIT`/`OFFSET` (a top-N for a sort). The old values in the list of
+changes come from there. Edit marks need the visible rows' positions only
+when the view isn't the rows' own order or edits use a key; they are looked
+up for the rows on screen, 120 ms after scrolling stops. While a change
+that moves rows (a deleted row, a cleaning step) is still being applied,
+editing waits, since positions on screen would be the old ones; values
+typed one after another don't move rows and never wait, and are shown at
+once while they are applied.
+
+Glide shapes how the grid takes edits:
+
+- Its accessible cell mirror is rebuilt 200 ms after any of its callbacks
+  changes, and the rebuild takes the focus when the grid has it. Callbacks
+  that changed with each render (the parent re-renders several times a
+  second, for the memory reading) meant the mirror never appeared, and a
+  change of editing settings while an editor opened took its focus. The
+  grid reads its editing settings through a ref; their changes only redraw
+  the cells on screen.
+- With an `onKeyDown` or a `validateCell`, Enter in Glide's editor closes
+  it without saving (the value it passes on is empty). F2 is caught on the
+  grid's container instead, and values are checked when the edit arrives:
+  one that doesn't fit is refused with a notice saying why.
+
+## D89 — Files other apps are using are not written over, nor read half-way
+
+`filelock` holds the rules, for exports, recipes, scripts and saved fixes,
+and for imports:
+
+- A target that is one of the files open in DataLiq is refused, however its
+  path is written (compared by real path, case-insensitively on Windows and
+  macOS); the command line refuses writing over its input too.
+- A target another app has open is refused, naming the app when its lock
+  file says (Microsoft Office's `~$name`, LibreOffice's `.~lock.name#`).
+  A target that exists is locked for DataLiq alone while the new file is
+  written next to it (`.partial`), and let go just before the swap (Windows
+  can't replace a file held open).
+- A file being read (imported, or exported from when read in place) is
+  locked for reading: other apps can read it, not change it, until DataLiq
+  is done; one another app is writing is named instead of read half-way.
+- On Windows these hold for every app (sharing modes, `LockFileEx`); on
+  macOS and Linux file locks are advisory, so they hold for apps that check
+  them, and the office lock files are checked everywhere. The std locks
+  need Rust 1.89, now the minimum.
+
+## D90 — Bad lines: listed as written, fixed as added rows
+
+DataLiq named the first line that doesn't fit and offered "Ignore bad
+rows", which then dropped them without a word. `bad_lines` reads the whole
+file with DuckDB's reject tables (every column read, so a value of the
+wrong type is found too) and lists each line: its number, the clearest
+reason when it has several (the number of values first, then quoting, then
+types), and the line as written. The list opens from the palette, from the
+error when a file fails to open, and from the toolbar while bad rows are
+ignored; lines can be copied, the list saved, and a line fixed and added as
+a row (after the others: DuckDB keeps no line numbers for good rows, so the
+row can't go back in its place).

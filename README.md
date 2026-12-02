@@ -73,10 +73,16 @@ second. Browse, filter, chart, clean and export millions of rows on **Windows**,
 - **Compare** two files and see the added, removed and changed rows.
 - **Data quality** warnings for empty columns, mixed types, outliers and duplicates.
 
-###  Clean and export
+###  Clean, edit and export
 
+- **Edit values** in the grid: type into a cell, paste, fill down, set a whole column, delete
+  or add rows. Exact: long IDs, leading zeros and decimals keep every digit. Edits are saved
+  as a new file, never over the one you opened, and the fix itself can be saved as SQL or a
+  CSV list of changes.
 - **Clean** without touching the original file: rename, change types, trim, find and
   replace, fill empty cells, remove duplicates. Undo any step.
+- **Bad lines**: every CSV line that doesn't fit its columns, as written, to copy, save or
+  fix.
 - Save your steps as a recipe and reuse it on the next file.
 - **Export** to CSV, TSV, Parquet, JSON or Excel, as one file or a folder split by a
   column, a number of rows or a size.
