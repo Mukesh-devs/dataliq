@@ -157,6 +157,19 @@ pub fn build_at(
     })
 }
 
+/// The test of `filter` on the columns `schema`, as one SQL condition with
+/// its values inlined (for cleaning steps, which are standalone SQL). Like
+/// the view's own filters, a NULL test result means "no".
+pub(crate) fn condition(filter: &Filter, schema: &[ColumnMeta]) -> Result<String> {
+    let mut b = Builder {
+        schema,
+        params: Vec::new(),
+        today: chrono::Local::now().date_naive(),
+    };
+    let sql = b.filter(filter)?;
+    Ok(crate::engine::sql::inline_params(&sql, &b.params))
+}
+
 /// The view as one standalone statement over `reader`, a table expression
 /// with literal values such as `read_csv('/data/a.csv', delim = ';')`: the
 /// shown columns in order (`spec.columns`, else all) under their display

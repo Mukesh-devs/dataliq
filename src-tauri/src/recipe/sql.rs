@@ -101,6 +101,338 @@ pub fn convert(col: &str, meta: &ColumnMeta, to: NewType, format: Option<&str>) 
     }
 }
 
+/// Most typed-in values one step holds (a paste of a big block); beyond
+/// that, "Set values" changes a whole column at once.
+pub const MAX_TYPED_VALUES: usize = 100_000;
+
+/// A column values can be typed into: not a nested one (lists, records).
+fn require_typable(meta: &ColumnMeta) -> Result<()> {
+    let t = meta.r#type.to_ascii_uppercase();
+    if t.ends_with(']') || ["STRUCT", "MAP", "UNION"].iter().any(|n| t.starts_with(n)) {
+        return Err(AppError::Query(format!(
+            "Values can't be typed into \"{}\": it holds nested values ({}).",
+            meta.name, meta.r#type
+        )));
+    }
+    Ok(())
+}
+
+/// `value` as a literal of the column's type; none is empty (NULL).
+fn typed(value: Option<&str>, meta: &ColumnMeta) -> String {
+    match value {
+        Some(v) => format!("CAST({} AS {})", text(v), meta.r#type),
+        None => format!("CAST(NULL AS {})", meta.r#type),
+    }
+}
+
+/// The text values a step reads as its columns' types, by column (checked
+/// before the step runs, so a bad one is named instead of failing the query).
+pub(crate) fn typed_values<'a>(
+    step: &'a Step,
+    schema: &'a [ColumnMeta],
+) -> Vec<(&'a ColumnMeta, Vec<&'a str>)> {
+    let mut out: Vec<(&ColumnMeta, Vec<&str>)> = Vec::new();
+    let mut add = |name: &str, value: &'a str| {
+        let Some(meta) = schema.iter().find(|c| c.name == name) else {
+            return;
+        };
+        match out.iter_mut().find(|(m, _)| m.name == meta.name) {
+            Some((_, values)) => values.push(value),
+            None => out.push((meta, vec![value])),
+        }
+    };
+    match step {
+        Step::EditCells { cells, .. } => {
+            for c in cells {
+                if let Some(v) = &c.value {
+                    add(&c.column, v);
+                }
+            }
+        }
+        Step::SetValues {
+            column,
+            value: Some(v),
+            expression: None,
+            ..
+        } => add(column, v),
+        Step::AddRows { rows } => {
+            for row in rows {
+                for (name, v) in row {
+                    if let Some(v) = v {
+                        add(name, v);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Which row an edit is for: its position, or its key value.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum RowId {
+    At(u64),
+    Key(String),
+}
+
+impl RowId {
+    fn sql(&self) -> String {
+        match self {
+            RowId::At(n) => format!("{n}::BIGINT"),
+            RowId::Key(k) => text(k),
+        }
+    }
+}
+
+/// The rows of `prev` with each one's position (0-based, in order) as [`POS`].
+fn numbered(prev: &str) -> String {
+    format!(
+        "(SELECT *, row_number() OVER () - 1 AS {} FROM {prev})",
+        quote_ident(POS)
+    )
+}
+
+fn edit_cells_sql(
+    key: Option<&str>,
+    cells: &[super::CellEdit],
+    prev: &str,
+    schema: &[ColumnMeta],
+) -> Result<String> {
+    if cells.len() > MAX_TYPED_VALUES {
+        return Err(AppError::Query(format!(
+            "One change holds at most {MAX_TYPED_VALUES} values; use Set values for a whole column."
+        )));
+    }
+    if cells.is_empty() {
+        return Ok(format!("SELECT * FROM {prev}"));
+    }
+    let key = key
+        .map(|k| column(schema, k).map(|m| m.name.as_str()))
+        .transpose()?;
+    // The edited columns, in the file's order, and each row's last values.
+    let mut edited: Vec<usize> = Vec::new();
+    let mut rows: std::collections::BTreeMap<RowId, Vec<Option<Option<&str>>>> =
+        std::collections::BTreeMap::new();
+    for cell in cells {
+        let i = schema
+            .iter()
+            .position(|c| c.name == cell.column)
+            .ok_or_else(|| {
+                AppError::Query(format!("There is no column named \"{}\".", cell.column))
+            })?;
+        require_typable(&schema[i])?;
+        if Some(cell.column.as_str()) == key {
+            return Err(AppError::Query(format!(
+                "\"{}\" is the column edits find their rows by; edit it by row number instead.",
+                cell.column
+            )));
+        }
+        let id = match (key, cell.row, &cell.key) {
+            (None, Some(n), _) => RowId::At(n),
+            (Some(_), _, Some(k)) => RowId::Key(k.clone()),
+            (None, None, _) => {
+                return Err(AppError::Query("An edit is missing its row.".into()));
+            }
+            (Some(_), _, None) => {
+                return Err(AppError::Query("An edit is missing its key value.".into()));
+            }
+        };
+        if !edited.contains(&i) {
+            edited.push(i);
+        }
+        let slot = edited.iter().position(|&e| e == i).unwrap();
+        let values = rows.entry(id).or_default();
+        if values.len() <= slot {
+            values.resize(slot + 1, None);
+        }
+        values[slot] = Some(cell.value.as_deref());
+    }
+    let mut order: Vec<usize> = (0..edited.len()).collect();
+    order.sort_by_key(|&s| edited[s]);
+
+    let id_col = quote_ident("__dataliq_id");
+    let set = |s: usize| quote_ident(&format!("__dataliq_set_{s}"));
+    let val = |s: usize| quote_ident(&format!("__dataliq_v_{s}"));
+    let values = rows
+        .iter()
+        .map(|(id, vals)| {
+            let mut parts = vec![id.sql()];
+            for &s in &order {
+                let meta = &schema[edited[s]];
+                match vals.get(s).copied().flatten() {
+                    Some(v) => {
+                        parts.push("TRUE".into());
+                        parts.push(typed(v, meta));
+                    }
+                    None => {
+                        parts.push("FALSE".into());
+                        parts.push(typed(None, meta));
+                    }
+                }
+            }
+            format!("({})", parts.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut names = vec![id_col.clone()];
+    for &s in &order {
+        names.push(set(s));
+        names.push(val(s));
+    }
+    let projection = schema
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let q = quote_ident(&c.name);
+            match edited.iter().position(|&e| e == i) {
+                Some(s) => format!(
+                    "CASE WHEN __dl_e.{} THEN __dl_e.{} ELSE __dl_s.{q} END AS {q}",
+                    set(s),
+                    val(s)
+                ),
+                None => format!("__dl_s.{q}"),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let pos = quote_ident(POS);
+    let on = match key {
+        None => format!("__dl_s.{pos} = __dl_e.{id_col}"),
+        Some(k) => format!(
+            "CAST(__dl_s.{} AS VARCHAR) = __dl_e.{id_col}",
+            quote_ident(k)
+        ),
+    };
+    // The join may reorder rows: they go back to their order by position.
+    Ok(format!(
+        "SELECT {projection} FROM {} AS __dl_s LEFT JOIN (VALUES {values}) AS __dl_e({}) ON {on} \
+         ORDER BY __dl_s.{pos}",
+        numbered(prev),
+        names.join(", ")
+    ))
+}
+
+fn set_values_sql(
+    name: &str,
+    value: Option<&str>,
+    expression: Option<&str>,
+    filter: Option<&Filter>,
+    prev: &str,
+    schema: &[ColumnMeta],
+) -> Result<String> {
+    let meta = column(schema, name)?;
+    let new = match expression.map(str::trim) {
+        Some("") => return Err(AppError::Query("Type a SQL expression.".into())),
+        Some(e) if e.contains(';') => {
+            return Err(AppError::Query(
+                "A formula is one expression, without ';'.".into(),
+            ));
+        }
+        Some(e) => format!("({e})"),
+        None => {
+            require_typable(meta)?;
+            typed(value, meta)
+        }
+    };
+    let expr = match filter {
+        Some(f) => {
+            column(schema, &f.column)?;
+            // Rows where the test can't tell (NULL) keep their value.
+            let test = crate::view::condition(f, schema)?;
+            format!("CASE WHEN {test} THEN {new} ELSE {} END", quote_ident(name))
+        }
+        None => new,
+    };
+    Ok(format!(
+        "SELECT {} FROM {prev}",
+        project(schema, |c| (c.name == name).then(|| expr.clone()))
+    ))
+}
+
+fn delete_rows_sql(
+    key: Option<&str>,
+    rows: &[u64],
+    keys: &[String],
+    prev: &str,
+    schema: &[ColumnMeta],
+) -> Result<String> {
+    let pos = quote_ident(POS);
+    match key {
+        None if rows.is_empty() => Ok(format!("SELECT * FROM {prev}")),
+        None => {
+            let list = rows
+                .iter()
+                .map(u64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(format!(
+                "SELECT * EXCLUDE ({pos}) FROM {} WHERE {pos} NOT IN ({list}) ORDER BY {pos}",
+                numbered(prev)
+            ))
+        }
+        Some(_) if keys.is_empty() => Ok(format!("SELECT * FROM {prev}")),
+        Some(k) => {
+            let k = quote_ident(&column(schema, k)?.name);
+            let list = keys.iter().map(|v| text(v)).collect::<Vec<_>>().join(", ");
+            // Rows with no key value stay.
+            Ok(format!(
+                "SELECT * FROM {prev} WHERE coalesce(CAST({k} AS VARCHAR) NOT IN ({list}), TRUE)"
+            ))
+        }
+    }
+}
+
+fn add_rows_sql(
+    rows: &[std::collections::BTreeMap<String, Option<String>>],
+    prev: &str,
+    schema: &[ColumnMeta],
+) -> Result<String> {
+    if rows.is_empty() {
+        return Ok(format!("SELECT * FROM {prev}"));
+    }
+    if rows.len() * schema.len().max(1) > MAX_TYPED_VALUES {
+        return Err(AppError::Query(format!(
+            "One change holds at most {MAX_TYPED_VALUES} values."
+        )));
+    }
+    for row in rows {
+        for (name, v) in row {
+            let meta = column(schema, name)?;
+            if v.is_some() {
+                require_typable(meta)?;
+            }
+        }
+    }
+    let pos = quote_ident(POS);
+    let part = quote_ident("__dataliq_part");
+    let values = rows
+        .iter()
+        .enumerate()
+        .map(|(n, row)| {
+            let mut parts: Vec<String> = schema
+                .iter()
+                .map(|c| typed(row.get(&c.name).and_then(|v| v.as_deref()), c))
+                .collect();
+            parts.push(n.to_string());
+            format!("({})", parts.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut names: Vec<String> = schema.iter().map(|c| quote_ident(&c.name)).collect();
+    names.push(pos.clone());
+    let cols: Vec<String> = schema.iter().map(|c| quote_ident(&c.name)).collect();
+    Ok(format!(
+        "SELECT * EXCLUDE ({part}, {pos}) FROM (\
+         SELECT *, 0 AS {part} FROM {} \
+         UNION ALL SELECT {}, {pos}, 1 AS {part} FROM (VALUES {values}) AS __dl_a({})\
+         ) ORDER BY {part}, {pos}",
+        numbered(prev),
+        cols.join(", "),
+        names.join(", ")
+    ))
+}
+
 /// `pattern` as a regular expression matching it literally.
 fn regex_escape(pattern: &str) -> String {
     let mut out = String::with_capacity(pattern.len());
@@ -433,6 +765,24 @@ pub fn step_sql(step: &Step, prev: &str, schema: &[ColumnMeta]) -> Result<String
                 }
             }
         }
+        Step::EditCells { key, cells } => edit_cells_sql(key.as_deref(), cells, prev, schema)?,
+        Step::SetValues {
+            column: name,
+            value,
+            expression,
+            filter,
+        } => set_values_sql(
+            name,
+            value.as_deref(),
+            expression.as_deref(),
+            filter.as_ref(),
+            prev,
+            schema,
+        )?,
+        Step::DeleteRows { key, rows, keys } => {
+            delete_rows_sql(key.as_deref(), rows, keys, prev, schema)?
+        }
+        Step::AddRows { rows } => add_rows_sql(rows, prev, schema)?,
         Step::Calculate { name, expression } => {
             check_new_name(schema, name, None)?;
             if expression.trim().is_empty() {

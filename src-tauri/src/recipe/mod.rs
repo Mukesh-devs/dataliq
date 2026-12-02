@@ -15,10 +15,10 @@ use crate::engine::sql::{inline_params, literal, quote_ident};
 use crate::engine::{Dataset, DatasetSource, Engine, Param, RequestKey};
 use crate::error::{AppError, Result};
 use crate::sources::ColumnMeta;
-use crate::view::{Filter, Relation};
+use crate::view::{Filter, ProfileKind, Relation};
 
 pub use file::{RecipeFile, load_recipe, save_recipe, save_script};
-pub use sql::{convert, duckdb_type, step_sql};
+pub use sql::{MAX_TYPED_VALUES, convert, duckdb_type, step_sql};
 
 static NEXT_RECIPE: AtomicU64 = AtomicU64::new(1);
 
@@ -139,6 +139,60 @@ pub enum Step {
         #[serde(default)]
         into: Option<String>,
     },
+    /// Values typed into cells. Without a `key`, each cell names its row by
+    /// position among the step's rows (from 0, in their order); with one,
+    /// by the key column's value, so the edit follows its row into another
+    /// version of the file. A later edit of the same cell wins.
+    EditCells {
+        #[serde(default)]
+        key: Option<String>,
+        cells: Vec<CellEdit>,
+    },
+    /// One column set to `value` (text read as the column's type, or empty)
+    /// or to a SQL `expression`, on every row or on the rows `filter` matches.
+    SetValues {
+        column: String,
+        #[serde(default)]
+        value: Option<String>,
+        #[serde(default)]
+        expression: Option<String>,
+        #[serde(default)]
+        filter: Option<Filter>,
+    },
+    /// Rows removed by position (`rows`) or, with a `key`, by key value.
+    DeleteRows {
+        #[serde(default)]
+        key: Option<String>,
+        #[serde(default)]
+        rows: Vec<u64>,
+        #[serde(default)]
+        keys: Vec<String>,
+    },
+    /// Rows added after the others: values by column, as text (a column
+    /// left out, or null, is empty).
+    AddRows {
+        rows: Vec<std::collections::BTreeMap<String, Option<String>>>,
+    },
+}
+
+/// One typed-in value (see [`Step::EditCells`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellEdit {
+    /// The row's position among the step's rows (edits without a key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u64>,
+    /// The row's key value as text (edits with a key).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub column: String,
+    /// The new value as text, read as the column's type; null is empty.
+    #[serde(default)]
+    pub value: Option<String>,
+    /// The value it replaced, as text (for the list of changes; not used
+    /// to compute the rows).
+    #[serde(default)]
+    pub old: Option<String>,
 }
 
 /// A step and whether it runs.
@@ -226,6 +280,39 @@ impl Chain {
 }
 
 impl Engine {
+    /// Fails, naming the first, when one of `values` can't be read as the
+    /// type of column `meta`.
+    fn check_typed(&self, meta: &ColumnMeta, values: &[&str]) -> Result<()> {
+        if values.is_empty() || ProfileKind::of(&meta.r#type) == ProfileKind::Text {
+            return Ok(());
+        }
+        let rows = values
+            .iter()
+            .map(|v| format!("({})", literal(&Param::Text((*v).to_string()))))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let out = self.query(
+            &format!(
+                "SELECT v FROM (VALUES {rows}) AS t(v) WHERE TRY_CAST(v AS {}) IS NULL LIMIT 1",
+                meta.r#type
+            ),
+            &[],
+            1,
+            &RequestKey::default(),
+        )?;
+        let bad = out.batches.iter().find(|b| b.num_rows() > 0).map(|b| {
+            use arrow::array::AsArray;
+            b.column(0).as_string::<i32>().value(0).to_string()
+        });
+        match bad {
+            None => Ok(()),
+            Some(v) => Err(AppError::Query(format!(
+                "\"{v}\" is not a valid {} value for \"{}\".",
+                meta.r#type, meta.name
+            ))),
+        }
+    }
+
     pub(crate) fn describe(&self, sql: &str) -> Result<Vec<ColumnMeta>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(&format!("DESCRIBE {sql}"))?;
@@ -269,6 +356,10 @@ impl Engine {
             let prev = chain.last();
             let attempt = (|| -> Result<(String, Vec<ColumnMeta>, Option<u64>)> {
                 let cte = step_sql(&s.step, &prev, &chain.schema)?;
+                // Typed-in values must be readable as their columns' types.
+                for (meta, values) in sql::typed_values(&s.step, &chain.schema) {
+                    self.check_typed(meta, &values)?;
+                }
                 if let Step::FillEmpty { column, value } = &s.step {
                     // The fill value must be readable as the column's type.
                     let meta = chain.schema.iter().find(|c| &c.name == column).unwrap();

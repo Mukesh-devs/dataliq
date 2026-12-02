@@ -24,6 +24,7 @@ pub use sql::{
 };
 
 pub(crate) use profile::numeric_expr;
+pub(crate) use sql::condition;
 
 use crate::engine::Param;
 
