@@ -27,9 +27,11 @@ import {
   fitView,
   hasEffect,
   recipeScript,
+  type CellEdit,
   type RecipeOutcome,
   type RecipeStep,
 } from "../lib/recipe";
+import { addCellEdits, withoutEdits, type EditStep } from "../lib/edits";
 import { isIdentity, openView, type ViewReady, type ViewSpec } from "../lib/view";
 import type { SavedTab } from "../lib/workspace";
 import { useRecent } from "./recent";
@@ -142,6 +144,13 @@ export interface Tab {
   recipeState?: RecipeState;
   /** The recipe panel is open. */
   recipeOpen?: boolean;
+  /**
+   * The column edits find their rows by (its value), so they follow their
+   * rows into another version of the file; none: by row number.
+   */
+  editKey?: string;
+  /** What Ctrl+Z undoes first: the last kind of change made. */
+  undoFirst?: "recipe" | "view";
   /** The data quality panel is open (one side panel at a time). */
   qualityOpen?: boolean;
   /** A comparison of two files: its counts (the tab's rows are the differences). */
@@ -261,6 +270,13 @@ interface TabsState {
   setRecipe: (id: string, recipe: RecipeStep[]) => Promise<void>;
   undoRecipe: (id: string) => Promise<void>;
   redoRecipe: (id: string) => Promise<void>;
+  /** Adds typed-in values (by the tab's key, or by row) as an edit step. */
+  editCells: (id: string, cells: CellEdit[]) => Promise<void>;
+  /** Adds an edit step (set values, delete or add rows). */
+  addEdit: (id: string, step: EditStep) => Promise<void>;
+  /** Removes every edit step (undoable); the cleaning steps stay. */
+  discardEdits: (id: string) => Promise<void>;
+  setEditKey: (id: string, key: string | undefined) => void;
   setRecipeOpen: (id: string, open: boolean) => void;
   setQualityOpen: (id: string, open: boolean) => void;
   /**
@@ -307,7 +323,10 @@ export const useTabs = create<TabsState>()((set, get) => {
       patch(id, { viewHistory: { past: h.past, future: [] } });
       return;
     }
-    patch(id, { viewHistory: { past: [...h.past, now].slice(-MAX_HISTORY), future: [] } });
+    patch(id, {
+      viewHistory: { past: [...h.past, now].slice(-MAX_HISTORY), future: [] },
+      undoFirst: "view",
+    });
   };
   /** Moves one step through the tab's view history. */
   const stepView = async (id: string, back: boolean): Promise<string | null> => {
@@ -727,11 +746,28 @@ export const useTabs = create<TabsState>()((set, get) => {
       const tab = find(id);
       if (!tab) return;
       const h = tab.recipeHistory ?? { past: [], future: [] };
+      patch(id, { undoFirst: "recipe" });
       await changeRecipe(id, recipe, {
         past: [...h.past, tab.recipe ?? []].slice(-MAX_HISTORY),
         future: [],
       });
     },
+    editCells: async (id, cells) => {
+      const tab = find(id);
+      if (!tab || cells.length === 0) return;
+      await get().setRecipe(id, addCellEdits(tab.recipe ?? [], tab.editKey, cells));
+    },
+    addEdit: async (id, step) => {
+      const tab = find(id);
+      if (!tab) return;
+      await get().setRecipe(id, [...(tab.recipe ?? []), step]);
+    },
+    discardEdits: async (id) => {
+      const tab = find(id);
+      if (!tab) return;
+      await get().setRecipe(id, withoutEdits(tab.recipe ?? []));
+    },
+    setEditKey: (id, editKey) => patch(id, { editKey }),
     undoRecipe: async (id) => {
       const tab = find(id);
       const h = tab?.recipeHistory;
@@ -868,6 +904,7 @@ export const useTabs = create<TabsState>()((set, get) => {
         sqlName: t.sqlName,
         recipeOpen: t.recipeOpen,
         qualityOpen: t.qualityOpen,
+        editKey: t.editKey,
       }));
       set({ tabs, activeId: tabs[active ?? 0]?.id ?? tabs.at(-1)?.id ?? null });
       await Promise.all(tabs.map((t) => load(t.id, t.path, t.options)));

@@ -375,3 +375,28 @@ export interface MemoryUsage {
 export function engineMemory(): Promise<MemoryUsage> {
   return call<MemoryUsage>("engine_memory");
 }
+
+/** A line of a CSV file that doesn't fit its columns (mirrors `BadLine`). */
+export interface BadLine {
+  /** Line number in the file, from 1 (the header line counts). */
+  line: number;
+  /** DuckDB's kind of error, e.g. "TOO MANY COLUMNS", "CAST". */
+  reason: string;
+  column: string | null;
+  /** The line as written. */
+  text: string;
+  message: string;
+}
+
+export interface BadLines {
+  /** Bad lines in the whole file (`lines` may hold fewer). */
+  total: number;
+  goodRows: number;
+  lines: BadLine[];
+  elapsedMs: number;
+}
+
+/** The lines of a CSV/TSV file that don't fit its columns, read with `options`. */
+export function badLines(path: string, options: OpenOptions): Promise<BadLines> {
+  return call<BadLines>("bad_lines", { path, options });
+}

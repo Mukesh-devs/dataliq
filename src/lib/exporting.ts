@@ -85,6 +85,10 @@ export interface ExportRequest {
   options: ExportOptions;
   /** Rows to expect, for progress. */
   totalRows?: number;
+  /** The files open in DataLiq: never written over. */
+  opened?: string[];
+  /** The file the rows come from (locked for reading while it is read). */
+  sourcePath?: string;
 }
 
 export interface ExportOutcome {

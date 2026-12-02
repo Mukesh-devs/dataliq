@@ -24,6 +24,10 @@ export interface ExportTarget {
   rowCount: number;
   /** The grid's selection, if any: its columns and row ranges. */
   selection?: { columns: string[]; rows: [number, number][] } | null;
+  /** The file the rows come from (never written over, locked while read). */
+  sourcePath?: string;
+  /** The files open in DataLiq: never written over. */
+  opened?: string[];
 }
 
 export interface ExportJob {

@@ -46,6 +46,10 @@ interface RecipePanelProps {
   columns: ColumnInfo[];
   /** Column a new step starts on (from the column menu). */
   column?: string;
+  /** Step the form starts on (from a menu), e.g. "setValues". */
+  op?: StepOp;
+  /** Shows a row of the data (an edit's row); absent when it can't be shown. */
+  onJump?: (row: number) => void;
   canUndo: boolean;
   canRedo: boolean;
   onChange: (steps: RecipeStep[]) => void;
@@ -64,7 +68,10 @@ interface RecipePanelProps {
 const control =
   "h-7 w-full min-w-0 rounded-[var(--radius)] border border-border bg-bg px-1.5 text-[12px] text-fg outline-none focus:border-accent";
 
-const OPS = Object.keys(STEP_NAMES) as StepOp[];
+/** Steps the form adds (edits are made in the grid). */
+const OPS = (Object.keys(STEP_NAMES) as StepOp[]).filter(
+  (o) => o !== "editCells" && o !== "deleteRows" && o !== "addRows",
+);
 /** Steps that work on one column. */
 const ROW_OPS = new Set<StepOp>(["removeDuplicates", "calculate"]);
 
@@ -76,6 +83,8 @@ export function RecipePanel({
   error,
   columns,
   column,
+  op,
+  onJump,
   canUndo,
   canRedo,
   onChange,
@@ -213,6 +222,21 @@ export function RecipePanel({
                     <span className="text-fg-subtle tabular">{i + 1}. </span>
                     {describeStep(s)}
                   </p>
+                  {s.op === "editCells" && (
+                    <EditList
+                      step={s}
+                      // Rows of the last step are the rows on screen.
+                      onJump={i === steps.length - 1 && !s.key ? onJump : undefined}
+                      onRemove={(cell) => {
+                        const cells = s.cells.filter((c) => c !== cell);
+                        onChange(
+                          cells.length
+                            ? steps.map((x, j) => (j === i ? { ...s, cells } : x))
+                            : steps.filter((_, j) => j !== i),
+                        );
+                      }}
+                    />
+                  )}
                   {o?.error && (
                     <p role="alert" className="mt-0.5 flex items-start gap-1 text-danger">
                       <CircleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
@@ -261,10 +285,11 @@ export function RecipePanel({
         </ol>
       )}
       <StepForm
-        // A new column from the menu starts a fresh form.
-        key={column ?? ""}
+        // A new column (or step) from a menu starts a fresh form.
+        key={`${column ?? ""}:${op ?? ""}`}
         columns={columns}
         column={column}
+        op={op}
         onAdd={(s) => onChange([...steps, s])}
       />
       {steps.length > 0 && (
@@ -275,6 +300,77 @@ export function RecipePanel({
         </div>
       )}
     </aside>
+  );
+}
+
+/** Edits listed at once under their step (the rest are counted). */
+const SHOWN_EDITS = 50;
+
+/** A value in the list: quoted, long ones shortened (the title has it all). */
+const shown = (v: string | null | undefined) =>
+  v == null ? "empty" : `“${v.length > 40 ? `${v.slice(0, 39)}…` : v}”`;
+
+/** The values a step changed: row, column, old → new; each can be undone. */
+function EditList({
+  step,
+  onJump,
+  onRemove,
+}: {
+  step: Extract<Step, { op: "editCells" }>;
+  onJump?: (row: number) => void;
+  onRemove: (cell: Extract<Step, { op: "editCells" }>["cells"][number]) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const cells = all ? step.cells : step.cells.slice(0, SHOWN_EDITS);
+  // One column: the step says which, each line needn't.
+  const oneColumn = new Set(step.cells.map((c) => c.column)).size === 1;
+  return (
+    <ul aria-label="Edited values" className="mt-1 flex flex-col gap-0.5">
+      {cells.map((c, k) => {
+        const where = step.key ? `${step.key} ${c.key}` : `Row ${formatCount((c.row ?? 0) + 1)}`;
+        return (
+          <li key={k} className="group/edit flex items-start gap-1 text-fg-muted">
+            {onJump && c.row !== undefined ? (
+              <button
+                type="button"
+                className="shrink-0 text-fg-subtle tabular hover:text-fg hover:underline"
+                title="Show this row"
+                onClick={() => onJump(c.row!)}
+              >
+                {where}
+              </button>
+            ) : (
+              <span className="shrink-0 text-fg-subtle tabular">{where}</span>
+            )}
+            <span
+              className="min-w-0 flex-1 break-words"
+              title={`${c.column}: ${c.old ?? "empty"} → ${c.value ?? "empty"}`}
+            >
+              · {oneColumn ? "" : `${c.column}: `}
+              <span className="line-through">{shown(c.old)}</span> → {shown(c.value)}
+            </span>
+            <IconButton
+              label={`Undo the edit of ${c.column} in ${where}`}
+              onClick={() => onRemove(c)}
+              className="size-4 shrink-0 opacity-0 group-hover/edit:opacity-100 focus-visible:opacity-100"
+            >
+              <X className="size-3" aria-hidden />
+            </IconButton>
+          </li>
+        );
+      })}
+      {step.cells.length > SHOWN_EDITS && (
+        <li>
+          <button
+            type="button"
+            className="text-fg-subtle hover:text-fg hover:underline"
+            onClick={() => setAll(!all)}
+          >
+            {all ? "Show fewer" : `and ${formatCount(step.cells.length - SHOWN_EDITS)} more…`}
+          </button>
+        </li>
+      )}
+    </ul>
   );
 }
 
@@ -315,13 +411,18 @@ const SHIFTS: [string, string][] = [
 function StepForm({
   columns,
   column,
+  op: initialOp,
   onAdd,
 }: {
   columns: ColumnInfo[];
   column?: string;
+  op?: StepOp;
   onAdd: (step: Step) => void;
 }) {
-  const [op, setOp] = useState<StepOp>("trim");
+  const [op, setOp] = useState<StepOp>(initialOp ?? "trim");
+  const [target, setTarget] = useState<"value" | "empty" | "formula">("value");
+  const [where, setWhere] = useState<RowTest | "all">("all");
+  const [whereValue, setWhereValue] = useState("");
   const [col, setCol] = useState(column ?? columns[0]?.name ?? "");
   const [text, setText] = useState("");
   const [other, setOther] = useState("");
@@ -391,6 +492,32 @@ function StepForm({
           ? { op, column: col, minutes }
           : null;
       }
+      case "setValues": {
+        let filter: Filter | undefined;
+        if (where !== "all") {
+          const needs = where !== "empty" && where !== "isNull";
+          if (needs && !whereValue) return null;
+          const numeric = NUMERIC.has(info!.kind);
+          const value =
+            numeric && whereValue.trim() !== "" && !isNaN(Number(whereValue))
+              ? Number(whereValue)
+              : whereValue;
+          filter =
+            where === "empty" || where === "isNull"
+              ? { column: col, op: where }
+              : where === "contains"
+                ? { column: col, op: where, value: whereValue }
+                : { column: col, op: where, value };
+        }
+        if (target === "formula")
+          return text.trim() ? { op, column: col, expression: text.trim(), filter } : null;
+        if (target === "empty") return { op, column: col, value: null, filter };
+        return { op, column: col, value: text, filter };
+      }
+      case "editCells":
+      case "deleteRows":
+      case "addRows":
+        return null;
     }
   };
   const step = build();
@@ -623,6 +750,54 @@ function StepForm({
         <p className="text-[11px] text-fg-subtle">
           Pick an array column (or unnest a nested array from the Graph view).
         </p>
+      )}
+      {op === "setValues" && (
+        <>
+          <Field label="To">
+            <select
+              className={control}
+              value={target}
+              onChange={(e) => setTarget(e.target.value as "value" | "empty" | "formula")}
+            >
+              <option value="value">a value</option>
+              <option value="empty">empty (null)</option>
+              <option value="formula">a formula (DuckDB SQL)</option>
+            </select>
+          </Field>
+          {target !== "empty" && (
+            <Field label={target === "formula" ? "Formula" : "Value"}>
+              <input
+                className={`${control} ${target === "formula" ? "font-mono" : ""}`}
+                placeholder={target === "formula" ? `round(${col} * 1.1, 2)` : undefined}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+              />
+            </Field>
+          )}
+          <Field label={`On rows where “${col}”`}>
+            <select
+              className={control}
+              value={where}
+              onChange={(e) => setWhere(e.target.value as RowTest | "all")}
+            >
+              <option value="all">(every row)</option>
+              {ROW_TESTS.map(([t, name]) => (
+                <option key={t} value={t}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {where !== "all" && where !== "empty" && where !== "isNull" && (
+            <Field label="Value to test">
+              <input
+                className={control}
+                value={whereValue}
+                onChange={(e) => setWhereValue(e.target.value)}
+              />
+            </Field>
+          )}
+        </>
       )}
       {op === "shiftTime" && (
         <>

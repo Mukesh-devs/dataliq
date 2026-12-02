@@ -7,6 +7,7 @@ import {
   type DrawCellCallback,
   type DrawHeaderCallback,
   type DataEditorRef,
+  type EditListItem,
   type GridCell,
   type GridColumn,
   type GridSelection,
@@ -18,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -66,6 +68,24 @@ const ICONS: Partial<Record<ColumnKind, GridColumnIcon>> = {
   binary: GridColumnIcon.HeaderCode,
 };
 
+/** Editing values in the grid; rows are the view's (0-based). */
+export interface GridEditing {
+  /** Whether values can be typed into a column. */
+  canEdit: (column: string) => boolean;
+  /** Values typed, pasted or filled in (null: empty). */
+  onCellsEdited: (cells: { row: number; column: string; value: string | null }[]) => void;
+  /** Delete (or Backspace) on the selection: its cells emptied. */
+  onClear: (selection: SelectedRanges) => void;
+  /** A quick check of typed text: a sentence when it doesn't fit. */
+  check?: (column: string, text: string) => string | null;
+  /** Told (with the reason) when typed text is refused by `check`. */
+  onInvalid?: (message: string) => void;
+  /** Values typed but not applied yet (`row\u0000column` → text), shown meanwhile. */
+  pending?: ReadonlyMap<string, string | null>;
+  /** Cells changed by edits, marked in a corner. */
+  edited?: (row: number, column: string) => boolean;
+}
+
 export interface DataGridHandle {
   /** Scrolls so `row` (0-based) is visible and selects its first cell. */
   scrollToRow(row: number): void;
@@ -83,6 +103,8 @@ export interface DataGridHandle {
    * rows; for export.
    */
   selection(): SelectedRanges | null;
+  /** Opens the editor on a cell (as Enter would). */
+  editCell(row: number, column: string): void;
 }
 
 export interface SelectedRanges {
@@ -139,6 +161,8 @@ interface DataGridProps {
   cellTint?: (row: number, column: string) => CellTint | undefined;
   /** The selection (as in `selection()`) each time it changes; null when empty. */
   onSelectionChange?: (selection: SelectedRanges | null) => void;
+  /** Editing values (absent: the grid is read-only). */
+  edit?: GridEditing;
 }
 
 /** Width of Glide's header menu button (`menuButtonSize` in its source). */
@@ -173,10 +197,17 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     onCellMenu,
     cellTint,
     onSelectionChange,
+    edit,
   },
   ref,
 ) {
   const editor = useRef<DataEditorRef>(null);
+  // The latest editing settings, read by Glide's callbacks. Glide rebuilds
+  // its accessible cell mirror (and moves the focus to it) whenever those
+  // callbacks change, which would take the focus from an open editor; so
+  // they stay the same and a change of settings only redraws the cells.
+  const editRef = useRef(edit);
+  const editing = !!edit;
   const container = useRef<HTMLDivElement>(null);
   const visible = useRef<Rectangle>({ x: 0, y: 0, width: 0, height: 0 });
   const redrawWhenVisible = useRef(false);
@@ -255,8 +286,16 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     ([col, row]: Item): GridCell => {
       const src = shown[col] ?? -1;
       const column = source.columns[src] ?? { kind: "other" as const, name: "" };
-      const value = source.getValue(row, src);
-      const cell = toGridCell(value, column, cellStyle);
+      const edit = editRef.current;
+      const typed = edit?.pending?.get(`${row}\u0000${column.name}`);
+      const value = typed !== undefined ? typed : source.getValue(row, src);
+      const editable = !!edit && value !== NOT_LOADED && edit.canEdit(column.name);
+      const shownCell = toGridCell(
+        value,
+        typed !== undefined && typed !== null ? "text" : column,
+        cellStyle,
+      );
+      const cell = editable ? editableCell(shownCell, column.kind) : shownCell;
       const tint = cellTint?.(row, column.name);
       // A comparison's fills first, then conditional formatting.
       const fill = tint
@@ -344,12 +383,14 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     void themeVersion;
     return matchColor();
   }, [themeVersion]);
+  const marking = editing;
   const drawCell = useMemo<DrawCellCallback | undefined>(() => {
-    if (!highlight) return undefined;
+    if (!highlight && !marking) return undefined;
     return (args, drawContent) => {
       const { cell, ctx, rect, theme: t } = args;
       // Search covers text columns only, and never the null / "" markers.
       if (
+        highlight &&
         cell.kind === GridCellKind.Text &&
         cell.copyData !== "" &&
         source.columns[shown[args.col] ?? -1]?.kind === "text"
@@ -361,8 +402,24 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         });
       }
       drawContent();
+      // An edited value: a small corner in the brand colour, as a
+      // spreadsheet marks a note.
+      const name = source.columns[shown[args.col] ?? -1]?.name;
+      const edited = editRef.current?.edited;
+      if (edited && name !== undefined && edited(args.row, name)) {
+        const size = 7;
+        ctx.save();
+        ctx.fillStyle = t.accentColor;
+        ctx.beginPath();
+        ctx.moveTo(rect.x + rect.width - size, rect.y);
+        ctx.lineTo(rect.x + rect.width, rect.y);
+        ctx.lineTo(rect.x + rect.width, rect.y + size);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
     };
-  }, [highlight, matchFill, source, shown]);
+  }, [highlight, matchFill, source, shown, marking]);
 
   // Header histograms: the title moves up and the bars fill the bottom.
   const headerHeight = histograms ? CHART_HEADER_HEIGHT : HEADER_HEIGHT;
@@ -435,6 +492,65 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     [shown, nameAt, source],
   );
 
+  // Editing handlers, stable while `edit` is: Glide rebuilds its accessible
+  // cell mirror (200 ms after the last change) whenever its callbacks change.
+  const onCellsEdited = useCallback(
+    (items: readonly EditListItem[]) => {
+      const edit = editRef.current;
+      if (!edit) return false;
+      const cells: { row: number; column: string; value: string | null }[] = [];
+      for (const { location, value } of items) {
+        const column = nameAt(location[0]);
+        if (column === undefined || !edit.canEdit(column)) continue;
+        const text =
+          value.kind === GridCellKind.Boolean
+            ? value.data == null
+              ? null
+              : String(value.data)
+            : value.kind === GridCellKind.Text
+              ? value.data
+              : null;
+        // A value that doesn't fit its column is refused, saying why.
+        // (Checked here, not with Glide's validateCell: with one, Enter in
+        // its editor no longer saves.)
+        const problem = text ? edit.check?.(column, text) : null;
+        if (problem) {
+          edit.onInvalid?.(`“${text}” isn't a value for ${column}: ${problem}`);
+          continue;
+        }
+        // An empty box empties the cell.
+        cells.push({ row: location[1], column, value: text === "" ? null : text });
+      }
+      if (cells.length) edit.onCellsEdited(cells);
+      return true;
+    },
+    [nameAt],
+  );
+  const onDelete = useCallback(
+    (sel: GridSelection) => {
+      const ranges = rangesOf(sel);
+      if (editRef.current && ranges) editRef.current.onClear(ranges);
+      // The edit is made (or refused) by the tab, not here.
+      return false;
+    },
+    [rangesOf],
+  );
+  const keybindings = useMemo(
+    () => ({ search: false, selectAll: true, copy: true, downFill: editing, rightFill: editing }),
+    [editing],
+  );
+  // New settings (a value typed, a mark, a key): redraw what is on screen.
+  useLayoutEffect(() => {
+    editRef.current = edit;
+    const v = visible.current;
+    if (v.width === 0 || v.height === 0) return;
+    const cells: { cell: Item }[] = [];
+    for (let r = v.y; r < Math.min(v.y + v.height + 1, source.rowCount); r++)
+      for (let c = v.x; c < Math.min(v.x + v.width + 1, shown.length); c++)
+        cells.push({ cell: [c, r] });
+    editor.current?.updateCells(cells);
+  }, [edit, source, shown]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -480,6 +596,23 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       },
       selection(): SelectedRanges | null {
         return rangesOf(selection);
+      },
+      editCell(row: number, column: string) {
+        const col = shown.findIndex((i) => source.columns[i]?.name === column);
+        if (col < 0) return;
+        setSelection({
+          ...emptySelection,
+          current: {
+            cell: [col, row],
+            range: { x: col, y: row, width: 1, height: 1 },
+            rangeStack: [],
+          },
+        });
+        // Glide opens its editor on Enter once the cell is selected and focused.
+        requestAnimationFrame(() => {
+          editor.current?.focus();
+          requestAnimationFrame(() => pressEnter());
+        });
       },
       autoFit(column: string) {
         const src = source.columns.findIndex((c) => c.name === column);
@@ -537,7 +670,19 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
   const digits = String(source.rowCount).length;
 
   return (
-    <div ref={container} className="relative min-h-0 flex-1" data-testid="data-grid">
+    <div
+      ref={container}
+      className="relative min-h-0 flex-1"
+      data-testid="data-grid"
+      // F2 edits the selected cell, as in spreadsheets. (Not through Glide's
+      // onKeyDown: with one, Enter in its editor no longer saves.)
+      onKeyDownCapture={(e) => {
+        if (!editing || e.key !== "F2") return;
+        if ((e.target as Element | null)?.closest?.("#portal")) return;
+        e.preventDefault();
+        requestAnimationFrame(() => pressEnter());
+      }}
+    >
       {loadError && (
         <div
           role="alert"
@@ -618,8 +763,51 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         smoothScrollY
         theme={theme}
         freezeColumns={pinnedCount(layout)}
-        keybindings={{ search: false, selectAll: true, copy: true }}
+        keybindings={keybindings}
+        fillHandle={editing}
+        onPaste={editing}
+        onCellsEdited={editing ? onCellsEdited : undefined}
+        onDelete={editing ? onDelete : undefined}
       />
     </div>
   );
 });
+
+/** Sends Enter to the focused grid, which opens its editor on the selected cell. */
+function pressEnter() {
+  document.activeElement?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
+  );
+}
+
+/**
+ * A cell values can be typed into: its exact text in the editor (numbers
+ * as text, so long integers and decimals keep every digit), empty for
+ * NULL; true/false as a checkbox.
+ */
+function editableCell(cell: GridCell, kind: ColumnKind): GridCell {
+  switch (cell.kind) {
+    case GridCellKind.Number:
+      return {
+        kind: GridCellKind.Text,
+        data: cell.displayData ?? "",
+        displayData: cell.displayData ?? "",
+        copyData: cell.copyData,
+        allowOverlay: true,
+        readonly: false,
+        contentAlign: "right",
+      };
+    case GridCellKind.Text:
+      return {
+        ...cell,
+        allowOverlay: true,
+        readonly: false,
+        contentAlign:
+          cell.contentAlign ?? (kind === "integer" || kind === "number" ? "right" : undefined),
+      };
+    case GridCellKind.Boolean:
+      return { ...cell, readonly: false };
+    default:
+      return cell;
+  }
+}

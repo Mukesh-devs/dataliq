@@ -28,7 +28,34 @@ export type Step =
   | { op: "calculate"; name: string; expression: string }
   | { op: "roundDate"; column: string; unit: DateUnit; into?: string }
   | { op: "shiftTime"; column: string; minutes: number }
-  | { op: "unnest"; column: string; path?: string[]; into?: string };
+  | { op: "unnest"; column: string; path?: string[]; into?: string }
+  | { op: "editCells"; key?: string; cells: CellEdit[] }
+  | {
+      op: "setValues";
+      column: string;
+      /** The new value as text (read as the column's type); null is empty. */
+      value?: string | null;
+      /** Or a SQL formula over the columns. */
+      expression?: string;
+      /** Only the rows it matches (rows it can't tell keep their value). */
+      filter?: Filter;
+    }
+  | { op: "deleteRows"; key?: string; rows?: number[]; keys?: string[] }
+  | { op: "addRows"; rows: Record<string, string | null>[] };
+
+/**
+ * One typed-in value; mirrors `CellEdit` in Rust. Without a key, `row` is
+ * the row's position among the step's rows (from 0); with one, `key` is
+ * its key value as text. `value` and `old` are text, null for empty.
+ */
+export interface CellEdit {
+  row?: number;
+  key?: string;
+  column: string;
+  value: string | null;
+  /** The value it replaced (for the list of changes). */
+  old?: string | null;
+}
 
 /** What "Round dates" rounds down to (weeks start on Monday). */
 export type DateUnit = "hour" | "day" | "week" | "month" | "quarter" | "year";
@@ -112,16 +139,25 @@ export interface RecipeFile {
 export function saveRecipe(
   path: string,
   recipe: Pick<RecipeFile, "source" | "columns" | "steps">,
+  opened: string[] = [],
 ): Promise<void> {
-  return call("save_recipe", { path, recipe: { format: "dataliq-recipe", version: 1, ...recipe } });
+  return call("save_recipe", {
+    path,
+    recipe: { format: "dataliq-recipe", version: 1, ...recipe },
+    opened,
+  });
 }
 
 export function loadRecipe(path: string): Promise<RecipeFile> {
   return call("load_recipe", { path });
 }
 
-export function saveRecipeScript(path: string, script: string): Promise<void> {
-  return call("save_recipe_script", { path, script });
+export function saveRecipeScript(
+  path: string,
+  script: string,
+  opened: string[] = [],
+): Promise<void> {
+  return call("save_recipe_script", { path, script, opened });
 }
 
 /** The script with a header saying what it is, each step under its description. */
@@ -209,6 +245,10 @@ export const STEP_NAMES: Record<StepOp, string> = {
   roundDate: "Round dates",
   shiftTime: "Shift times",
   unnest: "Unnest into rows",
+  editCells: "Edited values",
+  setValues: "Set values",
+  deleteRows: "Deleted rows",
+  addRows: "Added rows",
 };
 
 export const TYPE_NAMES: Record<NewType, string> = {
@@ -259,7 +299,34 @@ export function describeStep(s: Step): string {
       return `Shift ${q(s.column)} by ${formatShift(s.minutes)}`;
     case "unnest":
       return `One row per item of ${q([s.column, ...(s.path ?? [])].join("."))}${s.into ? ` as ${q(s.into)}` : ""}`;
+    case "editCells": {
+      const n = s.cells.length;
+      const cols = [...new Set(s.cells.map((c) => c.column))];
+      const where = cols.length === 1 ? ` in ${q(cols[0]!)}` : "";
+      return `${n} edited value${n === 1 ? "" : "s"}${where}${s.key ? ` (rows by ${q(s.key)})` : ""}`;
+    }
+    case "setValues": {
+      const to = s.expression?.trim()
+        ? `= ${s.expression.trim()}`
+        : s.value == null
+          ? "to empty"
+          : `to ${q(s.value)}`;
+      return `Set ${q(s.column)} ${to}${s.filter ? ` where ${describeFilter(s.filter)}` : ""}`;
+    }
+    case "deleteRows": {
+      const n = s.key ? (s.keys?.length ?? 0) : (s.rows?.length ?? 0);
+      return `Delete ${n} row${n === 1 ? "" : "s"}${s.key ? ` by ${q(s.key)}` : ""}`;
+    }
+    case "addRows": {
+      const n = s.rows.length;
+      return `Add ${n} row${n === 1 ? "" : "s"}`;
+    }
   }
+}
+
+/** Saves edits as a SQL script or a CSV list of changes (`.sql` / `.csv`). */
+export function saveEdits(path: string, text: string, opened: string[]): Promise<void> {
+  return call("save_edits", { path, text, opened });
 }
 
 /** The view without filters, sort keys and columns that the recipe removed. */

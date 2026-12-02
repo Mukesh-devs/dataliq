@@ -3,6 +3,11 @@ import {
   ArrowDown,
   ArrowUp,
   ChartColumn,
+  Eraser,
+  ListPlus,
+  PencilLine,
+  Quote,
+  Rows3,
   ClipboardCopy,
   Copy,
   Equal,
@@ -11,6 +16,7 @@ import {
   Sigma,
   Table2,
   TextCursorInput,
+  Trash2,
 } from "lucide-react";
 import { useMemo } from "react";
 import { COPY_FORMATS, type CopyFormat } from "../../lib/copyAs";
@@ -36,6 +42,16 @@ export interface CellMenuActions {
   /** Count, sum, average, min and max of each selected column. */
   summarize?: () => void;
   reload?: () => void;
+  /** Editing (absent when the cell can't be edited). */
+  edit?: () => void;
+  /** Empties the selected cells (null). */
+  setEmpty?: () => void;
+  /** Sets the selected cells to empty text (""), not null. */
+  setEmptyText?: () => void;
+  /** Opens "Set values" for the column (every row or matching rows). */
+  setValues?: () => void;
+  deleteRows?: () => void;
+  addRow?: () => void;
 }
 
 interface CellMenuProps extends CellMenuActions {
@@ -68,6 +84,12 @@ export function CellMenu({
   profile,
   summarize,
   reload,
+  edit,
+  setEmpty,
+  setEmptyText,
+  setValues,
+  deleteRows,
+  addRow,
 }: CellMenuProps) {
   const anchorRef = useMemo(() => ({ current: anchor }), [anchor]);
   const choose = (action: () => void) => () => {
@@ -105,6 +127,42 @@ export function CellMenu({
           <MenuItem icon={<TextCursorInput />} onSelect={choose(copyColumnName)}>
             Copy column name
           </MenuItem>
+          {(edit || setValues || deleteRows || addRow) && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Edit (saved as a new file)</MenuLabel>
+            </>
+          )}
+          {edit && (
+            <MenuItem icon={<PencilLine />} onSelect={choose(edit)} shortcut="Enter">
+              Edit value
+            </MenuItem>
+          )}
+          {setEmpty && (
+            <MenuItem icon={<Eraser />} onSelect={choose(setEmpty)} shortcut="Delete">
+              Set to empty
+            </MenuItem>
+          )}
+          {setEmptyText && (
+            <MenuItem icon={<Quote />} onSelect={choose(setEmptyText)}>
+              Set to empty text ("")
+            </MenuItem>
+          )}
+          {setValues && (
+            <MenuItem icon={<Rows3 />} onSelect={choose(setValues)}>
+              Set values in {column}…
+            </MenuItem>
+          )}
+          {deleteRows && (
+            <MenuItem icon={<Trash2 />} onSelect={choose(deleteRows)}>
+              Delete selected rows
+            </MenuItem>
+          )}
+          {addRow && (
+            <MenuItem icon={<ListPlus />} onSelect={choose(addRow)}>
+              Add a row…
+            </MenuItem>
+          )}
           <MenuSeparator />
           <MenuLabel>Copy selection as</MenuLabel>
           {COPY_FORMATS.map((f) => (

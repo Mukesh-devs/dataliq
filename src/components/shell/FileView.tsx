@@ -9,7 +9,9 @@ import {
   SquareTerminal,
   Table,
   WandSparkles,
+  FileWarning,
 } from "lucide-react";
+import { fileBase } from "../../lib/exporting";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeColumns, type ColumnInfo } from "../../lib/arrow";
 import { fetchRows } from "../../lib/files";
@@ -34,8 +36,11 @@ import {
   pickRecipeSave,
   readableScript,
   recipeFileName,
+  isEnabled,
+  saveEdits,
   saveRecipe,
   saveRecipeScript,
+  type StepOp,
 } from "../../lib/recipe";
 import { baseName } from "../../lib/files";
 import {
@@ -77,6 +82,7 @@ import {
   columnProfile,
   columnValues,
   differsInSearchOnly,
+  isIdentity,
   statsSpec,
   toggleSort,
   viewSql,
@@ -108,6 +114,11 @@ import {
   type ColumnLayout,
 } from "../../lib/layout";
 import { FilterBar } from "../filters/FilterBar";
+import { AddRowDialog } from "../edit/AddRowDialog";
+import { BadLinesDialog } from "../edit/BadLinesDialog";
+import { EditsBar } from "../edit/EditsBar";
+import { openedFiles, useEditing } from "../edit/useEditing";
+import { hasEdits, isEditStep } from "../../lib/edits";
 import { SearchBox } from "../filters/SearchBox";
 import { DiskChangeNotice } from "./DiskChangeNotice";
 import { FilterEditor, type Anchor } from "../filters/FilterEditor";
@@ -425,6 +436,7 @@ export function FileView({
   const redoRecipe = useTabs((s) => s.redoRecipe);
   const setRecipeOpen = useTabs((s) => s.setRecipeOpen);
   const [cleanColumn, setCleanColumn] = useState<string>();
+  const [cleanOp, setCleanOp] = useState<StepOp>();
   const canClean = tab.status === "ready" && !!tab.info && tab.info.format !== "sql";
   const recipeOpen = canClean && !!tab.recipeOpen;
   const recipe = tab.recipe;
@@ -433,8 +445,9 @@ export function FileView({
   const canRedo = (tab.recipeHistory?.future.length ?? 0) > 0;
   const cleaning = tab.recipeState?.status === "running";
   const openClean = useCallback(
-    (column?: string) => {
+    (column?: string, op?: StepOp) => {
       setCleanColumn(column);
+      setCleanOp(op);
       setRecipeOpen(tab.id, true);
     },
     [setRecipeOpen, tab.id],
@@ -528,7 +541,7 @@ export function FileView({
           const sql = await recipeSql();
           const path = await pickRecipeSave(recipeFileName(tab.title, "sql"), "sql");
           if (!path) return;
-          await saveRecipeScript(path, sql);
+          await saveRecipeScript(path, sql, openedFiles());
           notice(`Saved the recipe script to ${baseName(path)}`);
         } catch (e) {
           failed("export the recipe")(e);
@@ -538,11 +551,15 @@ export function FileView({
         try {
           const path = await pickRecipeSave(recipeFileName(tab.title, "json"), "json");
           if (!path) return;
-          await saveRecipe(path, {
-            source: tab.title,
-            columns: fileColumns ?? [],
-            steps: recipeSteps,
-          });
+          await saveRecipe(
+            path,
+            {
+              source: tab.title,
+              columns: fileColumns ?? [],
+              steps: recipeSteps,
+            },
+            openedFiles(),
+          );
           notice(`Saved the recipe to ${baseName(path)}`);
         } catch (e) {
           failed("save the recipe")(e);
@@ -728,11 +745,13 @@ export function FileView({
       datasetId: baseId,
       spec: { ...view, columns: visible(layout) },
       labels: layout.labels,
-      title: tab.title,
+      title: hasEdits(tab.recipe) ? `${tab.title} edited` : tab.title,
       rowCount: viewRows,
       selection: grid.current?.selection() ?? null,
+      sourcePath: tab.path && !isUrl(tab.path) ? tab.path : undefined,
+      opened: openedFiles(),
     });
-  }, [baseId, viewRows, showExport, view, layout, tab.title]);
+  }, [baseId, viewRows, showExport, view, layout, tab.title, tab.path, tab.recipe]);
   /**
    * Puts the view in the SQL panel as a query over the file's table (fast:
    * no re-reading of the file), ready to edit and run.
@@ -747,6 +766,47 @@ export function FileView({
   const wanted = tab.mode ?? "grid";
   const mode =
     (wanted === "chart" && canChart) || (wanted === "graph" && canGraph) ? wanted : "grid";
+  /** Saves the list of bad lines as a CSV file (never over an opened file). */
+  const saveBadLines = useCallback(
+    async (csv: string) => {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const path = await save({
+        defaultPath: `${fileBase(tab.title, "data")}-bad-lines.csv`,
+        filters: [{ name: "CSV", extensions: ["csv"] }],
+      });
+      if (!path) return;
+      try {
+        await saveEdits(path, csv, openedFiles());
+        notice(`Saved the bad lines to ${baseName(path)}`);
+      } catch (e) {
+        notice(`Couldn't save the list: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
+    [tab.title, notice],
+  );
+  /** The grid's selection, or the one cell. */
+  const selectedAt = useCallback(
+    (column: string, row: number): SelectedRanges =>
+      grid.current?.selection() ?? { columns: [column], rows: [[row, row + 1]] },
+    [],
+  );
+  const editCellAt = useCallback(
+    (row: number, column: string) => grid.current?.editCell(row, column),
+    [],
+  );
+  // Editing values in the grid (saved as a new file).
+  const cellEdits = useEditing({ tab, source, columns, gridShown: mode === "grid", notice });
+  const [addRowOpen, setAddRowOpen] = useState(false);
+  // A bad line's values to fix and add (the dialog starts from them).
+  const [addRowFrom, setAddRowFrom] = useState<{ seed: number; values: Record<string, string> }>({
+    seed: 0,
+    values: {},
+  });
+  const [badLinesOpen, setBadLinesOpen] = useState(false);
+  const canListBadLines = isCsv(tab) && !isUrl(tab.path) && !tab.info?.files;
+  const setEditKey = useTabs((s) => s.setEditKey);
+  const discardEdits = useTabs((s) => s.discardEdits);
+  const addEdit = useTabs((s) => s.addEdit);
   const chart = useMemo(
     () => (tab.chart ? fitChart(tab.chart, columns) : defaultChart(columns)),
     [tab.chart, columns],
@@ -810,6 +870,25 @@ export function FileView({
     };
   };
 
+  /** The cell menu's edit items, for a cell values can be typed into. */
+  const editActions = (column: string, row: number): Partial<CellMenuActions> => {
+    const edit = cellEdits.edit;
+    if (!edit) return {};
+    const kind = columns.find((c) => c.name === column)?.kind;
+    const typable = edit.canEdit(column);
+    return {
+      edit: typable ? () => editCellAt(row, column) : undefined,
+      setEmpty: typable ? () => void cellEdits.fill(selectedAt(column, row), null) : undefined,
+      setEmptyText:
+        typable && kind === "text"
+          ? () => void cellEdits.fill(selectedAt(column, row), "")
+          : undefined,
+      setValues: typable ? () => openClean(column, "setValues") : undefined,
+      deleteRows: () => void cellEdits.deleteRows(selectedAt(column, row)),
+      addRow: () => setAddRowOpen(true),
+    };
+  };
+
   const running = tab.viewState?.status === "running" || cleaning;
   const sorting = !!tab.viewState?.sorting;
   const importing = tab.import?.status === "running";
@@ -836,6 +915,53 @@ export function FileView({
       shortcut: `${modKey}+G`,
       run: () => setGoToOpen(true),
     });
+    if (canListBadLines)
+      add({
+        id: "bad-lines",
+        title: "Show bad lines…",
+        group: "File",
+        keywords: "broken rows errors csv lines that don't fit rejected",
+        run: () => setBadLinesOpen(true),
+      });
+    if (cellEdits.edit)
+      add({
+        id: "add-row",
+        title: "Add a row…",
+        group: "Edit",
+        keywords: "new row insert append record",
+        run: () => setAddRowOpen(true),
+      });
+    if (cellEdits.hasEdits) {
+      // eslint-disable-next-line react-hooks/refs -- reads the grid's selection when picked
+      add({
+        id: "save-edited",
+        title: "Save edited data as a new file…",
+        group: "Edit",
+        keywords: "export write edits changes copy",
+        run: openExport,
+      });
+      add({
+        id: "save-edits-sql",
+        title: "Save the edits as SQL…",
+        group: "Edit",
+        keywords: "patch update fix script",
+        run: () => void cellEdits.saveFix("sql"),
+      });
+      add({
+        id: "save-edits-csv",
+        title: "Save the edits as a CSV list of changes…",
+        group: "Edit",
+        keywords: "patch changes log audit",
+        run: () => void cellEdits.saveFix("csv"),
+      });
+      add({
+        id: "discard-edits",
+        title: "Discard edits",
+        group: "Edit",
+        keywords: "undo all edits revert",
+        run: () => void discardEdits(tab.id),
+      });
+    }
     if (onViewChange && filters.length > 0)
       add({
         id: "clear-filters",
@@ -1107,6 +1233,11 @@ export function FileView({
     canCompare,
     qualityOpen,
     setQualityOpen,
+    canListBadLines,
+    cellEdits.edit,
+    cellEdits.hasEdits,
+    cellEdits.saveFix,
+    discardEdits,
   ]);
   useRegisterCommands("file", active ? commands : NO_COMMANDS);
   const tools = useDataTools(tab, viewRows);
@@ -1132,9 +1263,15 @@ export function FileView({
       const typing = (e.target as HTMLElement | null)?.closest?.(
         "input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable]",
       );
-      if (mod && key === "z" && recipeOpen && !typing) {
+      // The recipe's undo while its panel is open, or when the last change
+      // made was to the recipe (an edit); otherwise the view's.
+      const recipeFirst =
+        recipeOpen ||
+        (useTabs.getState().tabs.find((t) => t.id === tab.id)?.undoFirst === "recipe" &&
+          (e.shiftKey || key === "y" ? canRedo : canUndo));
+      if (mod && (key === "z" || key === "y") && recipeFirst && !typing) {
         e.preventDefault();
-        void (e.shiftKey ? redoRecipe(tab.id) : undoRecipe(tab.id));
+        void (e.shiftKey || key === "y" ? redoRecipe(tab.id) : undoRecipe(tab.id));
       } else if (mod && (key === "z" || key === "y") && !typing) {
         // The filters, sort, search and columns (the recipe has its own, above).
         e.preventDefault();
@@ -1177,10 +1314,43 @@ export function FileView({
     redoView,
     tab.id,
     active,
+    canUndo,
+    canRedo,
   ]);
 
   return (
     <div hidden={!active} className="relative flex min-h-0 flex-1 flex-col">
+      {canListBadLines && badLinesOpen && (
+        <BadLinesDialog
+          open
+          onOpenChange={setBadLinesOpen}
+          path={tab.path}
+          options={tab.options}
+          title={tab.title}
+          delimiter={tab.info?.sniffed?.delimiter ?? tab.options.csv?.delimiter ?? ","}
+          onCopy={(text, what) =>
+            void navigator.clipboard.writeText(text).then(
+              () => notice(`Copied ${what}`),
+              (e: unknown) =>
+                notice(`Couldn't copy: ${e instanceof Error ? e.message : String(e)}`),
+            )
+          }
+          onSave={(csv) => void saveBadLines(csv)}
+          onAddRow={
+            cellEdits.edit
+              ? (values) => {
+                  const named: Record<string, string> = {};
+                  columns.forEach((c, i) => {
+                    if (values[i] !== undefined && values[i] !== "") named[c.name] = values[i]!;
+                  });
+                  setBadLinesOpen(false);
+                  setAddRowFrom((f) => ({ seed: f.seed + 1, values: named }));
+                  setAddRowOpen(true);
+                }
+              : undefined
+          }
+        />
+      )}
       <DiskChangeNotice
         tab={tab}
         onReload={onReload}
@@ -1258,6 +1428,17 @@ export function FileView({
                 {recipeSteps.length}
               </span>
             )}
+          </Button>
+        )}
+        {canListBadLines && tab.status === "ready" && tab.options.csv?.ignoreErrors && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setBadLinesOpen(true)}
+            title="The lines left out because they don't fit the columns"
+          >
+            <FileWarning className="size-3.5" aria-hidden />{" "}
+            <span className="tb-label-wide">Bad lines</span>
           </Button>
         )}
         {tab.status === "ready" && baseId && (
@@ -1355,6 +1536,26 @@ export function FileView({
           others={comparing.others}
           onOpenChange={(o) => !o && setComparing(null)}
           onCompare={runCompare}
+        />
+      )}
+      {tab.status === "ready" && cellEdits.hasEdits && (
+        <EditsBar
+          counts={cellEdits.counts}
+          editKey={tab.editKey}
+          keyColumns={cellEdits.keyColumns}
+          keyInfo={cellEdits.keyInfo}
+          onKeyChange={(key) => setEditKey(tab.id, key)}
+          busy={cleaning}
+          blocked={cellEdits.edit ? cellEdits.blocked : null}
+          stepsBefore={recipeSteps.some((s) => isEnabled(s) && !isEditStep(s))}
+          onReview={() => openClean()}
+          onSave={openExport}
+          onSaveFix={(format) => void cellEdits.saveFix(format)}
+          onUndo={() => void undoRecipe(tab.id)}
+          onDiscard={() => {
+            void discardEdits(tab.id);
+            notice(`Discarded the edits (undo with ${modKey}+Z)`);
+          }}
         />
       )}
       {tab.status === "ready" && onViewChange && columns.length > 0 && (
@@ -1494,6 +1695,13 @@ export function FileView({
             <div className="flex flex-col gap-1">
               <p className="font-medium text-fg">Couldn't open {tab.title}</p>
               <p className="text-fg-muted">{tab.error}</p>
+              {canListBadLines && (
+                <div className="mt-1">
+                  <Button size="sm" variant="secondary" onClick={() => setBadLinesOpen(true)}>
+                    Show the lines that don't fit
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         ) : mode === "graph" && source ? (
@@ -1574,6 +1782,8 @@ export function FileView({
               onVisibleColumnsChange={(names) => setInView(new Set(names))}
               cellTint={cellTint}
               onSelectionChange={setGridSelection}
+              edit={cellEdits.edit}
+              onVisibleRowsChange={cellEdits.onVisibleRows}
               onCellMenu={(column, row, p) =>
                 setCellMenu({
                   column,
@@ -1589,9 +1799,21 @@ export function FileView({
                 valueText={cellText(cellMenu.column, cellMenu.row) ?? "null"}
                 onOpenChange={(o) => !o && setCellMenu(null)}
                 {...cellActions(cellMenu.column, cellMenu.row)}
+                {...editActions(cellMenu.column, cellMenu.row)}
               />
             )}
             {tools.dialogs}
+            <AddRowDialog
+              key={addRowFrom.seed}
+              open={addRowOpen}
+              onOpenChange={setAddRowOpen}
+              columns={columns}
+              initial={addRowFrom.values}
+              onAdd={(row) => {
+                void addEdit(tab.id, { op: "addRows", rows: [row] });
+                notice("Added a row after the others (undo with " + modKey + "+Z)");
+              }}
+            />
             {summaryOpen && (
               <SelectionSummary
                 load={loadSummary}
@@ -1681,6 +1903,12 @@ export function FileView({
             error={tab.recipeState?.status === "error" ? tab.recipeState.error : undefined}
             columns={columns}
             column={cleanColumn}
+            op={cleanOp}
+            onJump={
+              isIdentity(tab.viewState?.dataset ? (tab.viewState.spec ?? {}) : {})
+                ? (row) => grid.current?.scrollToRow(row)
+                : undefined
+            }
             canUndo={canUndo}
             canRedo={canRedo}
             onChange={(steps) => {

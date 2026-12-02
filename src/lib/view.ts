@@ -300,3 +300,41 @@ export function differsInSearchOnly(a: ViewSpec, b: ViewSpec): boolean {
 
 /** Rows past which the search waits longer for typing to stop. */
 export const BIG_SEARCH_ROWS = 5_000_000;
+
+/** A row of a view as a row of its data, for editing (mirrors `RowRef`). */
+export interface RowRef {
+  /** Position among the data's rows (0-based, in their order). */
+  row: number;
+  /** The key column's value as text, when a key was asked for. */
+  key: string | null;
+  /** The asked columns' values as exact text; null for empty. */
+  values: (string | null)[];
+}
+
+/**
+ * The view rows `[start, end)` of `spec` over dataset `datasetId` as rows
+ * of the data: their positions, key values and the values of `columns`.
+ */
+export function rowRefs(
+  datasetId: string,
+  spec: ViewSpec,
+  start: number,
+  end: number,
+  columns: string[],
+  key?: string,
+  requestId?: string,
+): Promise<RowRef[]> {
+  return call("row_refs", { datasetId, spec, start, end, columns, key, requestId });
+}
+
+/** How well a column names its rows (mirrors `KeyCheck`). */
+export interface KeyCheck {
+  rows: number;
+  distinct: number;
+  /** Rows with no key value. */
+  empty: number;
+}
+
+export function keyCheck(datasetId: string, column: string): Promise<KeyCheck> {
+  return call("key_check", { datasetId, column });
+}

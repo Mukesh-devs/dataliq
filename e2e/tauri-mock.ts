@@ -52,6 +52,13 @@ export interface MockOptions {
    */
   recipes?: (steps: { op: string; enabled?: boolean }[]) => unknown;
   /**
+   * `row_refs`: view rows `[start, end)` as rows of the data. Default: the
+   * same positions, no key, no values.
+   */
+  rowRefs?: (args: Record<string, unknown>) => unknown;
+  /** `bad_lines`: the file's lines that don't fit. Default: none. */
+  badLines?: unknown;
+  /**
    * Result of `compare_files` without its dataset (counts, columns, …); the
    * dataset is `diff-N`, paged through `fetchRows`.
    */
@@ -130,6 +137,14 @@ export async function mockTauri(page: Page, options: MockOptions = {}) {
   if (options.recipes) {
     const recipes = options.recipes;
     await page.exposeFunction("__recipes", (steps: { op: string }[]) => recipes(steps));
+  }
+  if (options.badLines) {
+    const lines = options.badLines;
+    await page.exposeFunction("__badLines", () => lines);
+  }
+  if (options.rowRefs) {
+    const rowRefs = options.rowRefs;
+    await page.exposeFunction("__rowRefs", (args: Record<string, unknown>) => rowRefs(args));
   }
   await page.addInitScript(
     ({
@@ -284,7 +299,24 @@ export async function mockTauri(page: Page, options: MockOptions = {}) {
               if (!w.__savedRecipe) throw { kind: "io", message: "No such file" };
               return w.__savedRecipe;
             case "save_recipe_script":
+            case "save_edits":
               return null;
+            case "row_refs": {
+              const rowRefs = w.__rowRefs as ((a: unknown) => Promise<unknown>) | undefined;
+              if (rowRefs) return rowRefs(args);
+              const start = Number(args.start);
+              return Array.from({ length: Number(args.end) - start }, (_, i) => ({
+                row: start + i,
+                key: null,
+                values: (args.columns as string[]).map(() => null),
+              }));
+            }
+            case "key_check":
+              return { rows: 1000, distinct: 1000, empty: 0 };
+            case "bad_lines": {
+              const lines = w.__badLines as (() => Promise<unknown>) | undefined;
+              return lines ? lines() : { total: 0, goodRows: 1000, lines: [], elapsedMs: 3 };
+            }
             case "recipe_script":
               return `WITH base AS (SELECT * FROM ${String(args.reader)}),\nstep_1 AS (SELECT * FROM base)\nSELECT * FROM step_1;`;
             case "compare_files": {

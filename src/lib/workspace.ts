@@ -20,6 +20,8 @@ export interface SavedTab {
   view?: ViewSpec;
   layout?: ColumnLayout;
   recipe?: RecipeStep[];
+  /** The column edits find their rows by. */
+  editKey?: string;
   chart?: ChartSpec;
   mode?: "grid" | "chart" | "graph";
   sqlName?: string;
@@ -59,6 +61,7 @@ export function savedTabs(
     if (t.view) out.view = t.view;
     if (t.layout) out.layout = t.layout;
     if (t.recipe?.length) out.recipe = t.recipe;
+    if (t.editKey) out.editKey = t.editKey;
     if (t.chart) out.chart = t.chart;
     if (t.mode && t.mode !== "grid") out.mode = t.mode;
     if (t.sqlName) out.sqlName = t.sqlName;

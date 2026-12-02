@@ -105,6 +105,8 @@ function ExportForm({ target }: { target: ExportTarget }) {
         ...("options" in split ? split.options : {}),
       },
       totalRows: rows,
+      opened: target.opened,
+      sourcePath: target.sourcePath,
     });
   };
 
