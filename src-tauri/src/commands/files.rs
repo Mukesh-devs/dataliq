@@ -91,3 +91,23 @@ pub async fn source_stamps(paths: Vec<PathBuf>) -> Result<Vec<Option<crate::cach
     })
     .await
 }
+
+/// Most bad lines listed at once.
+const MAX_BAD_LINES: usize = 5_000;
+
+/// The lines of a CSV/TSV file that don't fit its columns, read with the
+/// tab's import settings.
+#[tauri::command]
+pub async fn bad_lines(
+    engine: State<'_, Arc<Engine>>,
+    path: PathBuf,
+    options: Option<OpenOptions>,
+) -> Result<crate::sources::BadLines> {
+    let engine = Arc::clone(&engine);
+    blocking(move || {
+        let source = crate::sources::Source::new(&path, options.unwrap_or_default())?
+            .resolve_dialect(&engine)?;
+        source.bad_lines(&engine, MAX_BAD_LINES)
+    })
+    .await
+}

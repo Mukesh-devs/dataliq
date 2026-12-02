@@ -308,6 +308,8 @@ wrong arguments.
             }
             out.dataset.id
         };
+        // The input is never written over, even with --overwrite.
+        crate::filelock::refuse_opened(&args.output, std::slice::from_ref(&args.input))?;
         if args.overwrite {
             let _ = std::fs::remove_file(&args.output);
         }
@@ -319,6 +321,8 @@ wrong arguments.
             format: args.format,
             options: ExportOptions::default(),
             total_rows: None,
+            opened: vec![args.input.clone()],
+            source_path: Some(args.input.clone()),
         };
         let done = export::export(engine, &Exports::default(), &request, "cli", &|_| {})?;
         say(format!(

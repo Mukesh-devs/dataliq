@@ -16,10 +16,10 @@ pub fn get_s3_settings() -> Result<Option<S3Summary>> {
 /// empty secret keeps the stored one (the UI never gets it back).
 #[tauri::command]
 pub fn save_s3_settings(engine: State<'_, Arc<Engine>>, mut settings: S3Settings) -> Result<()> {
-    if settings.secret.is_empty() {
-        if let Some(old) = remote::load_s3()? {
-            settings.secret = old.secret;
-        }
+    if settings.secret.is_empty()
+        && let Some(old) = remote::load_s3()?
+    {
+        settings.secret = old.secret;
     }
     remote::save_s3(&settings)?;
     engine.use_s3(Some(&settings))

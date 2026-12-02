@@ -214,3 +214,53 @@ pub async fn json_shape(
     .await
     .map_err(|e| AppError::Internal(format!("structure task failed: {e}")))?
 }
+
+/// The rows at positions `[start, end)` of a view as rows of the dataset
+/// (position, key value, the values of `columns` as exact text), for
+/// editing them.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn row_refs(
+    engine: State<'_, Arc<Engine>>,
+    dataset_id: String,
+    spec: ViewSpec,
+    start: u64,
+    end: u64,
+    columns: Vec<String>,
+    key: Option<String>,
+    request_id: Option<String>,
+) -> Result<Vec<crate::view::RowRef>> {
+    let engine = Arc::clone(&engine);
+    let req = RequestKey {
+        id: request_id,
+        group: None,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.row_refs(
+            &dataset_id,
+            &spec,
+            start,
+            end,
+            &columns,
+            key.as_deref(),
+            &req,
+        )
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("row lookup failed: {e}")))?
+}
+
+/// How well a column names its rows, to find edits by it.
+#[tauri::command]
+pub async fn key_check(
+    engine: State<'_, Arc<Engine>>,
+    dataset_id: String,
+    column: String,
+) -> Result<crate::view::KeyCheck> {
+    let engine = Arc::clone(&engine);
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.key_check(&dataset_id, &column, &RequestKey::default())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("key check failed: {e}")))?
+}

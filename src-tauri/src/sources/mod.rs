@@ -115,6 +115,33 @@ pub fn forget_inspections() {
 
 /// A file (or a folder or pattern of files) plus the options to read it:
 /// everything needed to build its SQL.
+/// A line of a CSV file that doesn't fit its columns.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadLine {
+    /// Line number in the file (from 1, the header line included).
+    pub line: u64,
+    /// DuckDB's kind of error, e.g. `TOO MANY COLUMNS`, `CAST`.
+    pub reason: String,
+    /// The column the problem is in, when there is one.
+    pub column: Option<String>,
+    /// The line as written in the file.
+    pub text: String,
+    /// DuckDB's explanation.
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadLines {
+    /// Bad lines in the whole file (`lines` may hold fewer).
+    pub total: u64,
+    /// Rows read fine.
+    pub good_rows: u64,
+    pub lines: Vec<BadLine>,
+    pub elapsed_ms: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Source {
     /// What was opened: a file, a folder or a pattern.
@@ -576,6 +603,77 @@ impl Source {
             _ => format!(
                 "Line {line} has a value that doesn't fit its column. Try \"Ignore bad rows\" in Import settings."
             ),
+        })
+    }
+
+    /// Every line of a CSV/TSV file that doesn't fit its columns (too many
+    /// or too few values, a value of the wrong type, a broken quote), read
+    /// with the file's dialect and types: up to `limit` of them in file
+    /// order, each with its line number, the reason and the line as written.
+    pub fn bad_lines(&self, engine: &Engine, limit: usize) -> Result<BadLines> {
+        if !self.is_csv() || self.files.len() != 1 {
+            return Err(AppError::Query(
+                "Bad lines are listed for one CSV or TSV file.".into(),
+            ));
+        }
+        let started = std::time::Instant::now();
+        let _reading = crate::filelock::lock_for_reading(&self.files[0])?;
+        let Detected {
+            format,
+            compression,
+        } = self.detected;
+        let opts = self.options.csv.clone();
+        let (call, params) = csv::reader_call_with(
+            "read_csv",
+            &self.path_str(),
+            format,
+            compression,
+            &opts,
+            &[
+                ("store_rejects", Param::Bool(true)),
+                ("rejects_table", Param::Text("dl_bad_lines".into())),
+                ("rejects_scan", Param::Text("dl_bad_scans".into())),
+            ],
+        );
+        // Temp tables live only on this connection. Every column is read
+        // (a count alone wouldn't convert the values, so wouldn't find bad ones).
+        let conn = engine.connection()?;
+        let rows: i64 = conn.query_row(
+            &format!("SELECT count(*), count(COLUMNS(*)) FROM {call}"),
+            duckdb::params_from_iter(params.iter()),
+            |r| r.get(0),
+        )?;
+        let total: i64 =
+            conn.query_row("SELECT count(DISTINCT line) FROM dl_bad_lines", [], |r| {
+                r.get(0)
+            })?;
+        let mut stmt = conn.prepare(
+            // A line can have several problems: the number of values
+            // first (it explains the rest), then quoting, then types.
+            "SELECT line, arg_min(kind, rank), arg_min(column_name, rank), any_value(csv_line), \
+             arg_min(error_message, rank) FROM (SELECT *, error_type::VARCHAR AS kind, \
+             CASE error_type::VARCHAR WHEN 'TOO MANY COLUMNS' THEN 0 WHEN 'MISSING COLUMNS' THEN 1 \
+             WHEN 'UNQUOTED VALUE' THEN 2 WHEN 'INVALID ENCODING' THEN 3 ELSE 4 END AS rank \
+             FROM dl_bad_lines) GROUP BY line ORDER BY line LIMIT ?",
+        )?;
+        let lines = stmt
+            .query_map([limit as i64], |r| {
+                Ok(BadLine {
+                    line: r.get::<_, i64>(0)? as u64,
+                    reason: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    column: r.get::<_, Option<String>>(2)?,
+                    text: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    message: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let _ = conn
+            .execute_batch("DROP TABLE IF EXISTS dl_bad_lines; DROP TABLE IF EXISTS dl_bad_scans;");
+        Ok(BadLines {
+            total: total as u64,
+            good_rows: rows as u64,
+            lines,
+            elapsed_ms: started.elapsed().as_millis() as u64,
         })
     }
 

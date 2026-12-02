@@ -126,10 +126,11 @@ pub fn output_name(source: &Path, format: ExportFormat) -> String {
             break;
         }
     }
-    if let Some((base, ext)) = stem.rsplit_once('.') {
-        if !base.is_empty() && detect::format_from_ext(&ext.to_lowercase()).is_some() {
-            stem = base.to_string();
-        }
+    if let Some((base, ext)) = stem.rsplit_once('.')
+        && !base.is_empty()
+        && detect::format_from_ext(&ext.to_lowercase()).is_some()
+    {
+        stem = base.to_string();
     }
     format!("{stem}.{}", format.extension())
 }

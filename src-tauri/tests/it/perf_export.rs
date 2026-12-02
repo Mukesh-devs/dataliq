@@ -189,6 +189,8 @@ fn perf_export_50m() {
             format,
             options,
             total_rows: None,
+            opened: Vec::new(),
+            source_path: None,
         };
         reset_peak();
         let before = peak_mib();

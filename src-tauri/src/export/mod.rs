@@ -98,6 +98,14 @@ pub struct ExportRequest {
     /// Rows to expect, for progress (XLSX); optional.
     #[serde(default)]
     pub total_rows: Option<u64>,
+    /// The files open in DataLiq: never written over (edited data is saved
+    /// as a new file).
+    #[serde(default)]
+    pub opened: Vec<PathBuf>,
+    /// The file the rows come from, locked for reading while the export
+    /// reads it (data read straight from the file, not from the cache).
+    #[serde(default)]
+    pub source_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -430,13 +438,13 @@ fn write_export(
     let _busy = engine.busy();
     let started = Instant::now();
     let query = export_query(engine, req)?;
-    if let Some(dir) = req.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        if !dir.is_dir() {
-            return Err(AppError::Query(format!(
-                "The folder {} does not exist.",
-                dir.display()
-            )));
-        }
+    if let Some(dir) = req.path.parent().filter(|d| !d.as_os_str().is_empty())
+        && !dir.is_dir()
+    {
+        return Err(AppError::Query(format!(
+            "The folder {} does not exist.",
+            dir.display()
+        )));
     }
     let split = req.options.is_split();
     if split {
@@ -466,6 +474,19 @@ fn write_export(
             target.display()
         )));
     }
+    crate::filelock::refuse_opened(&target, &req.opened)?;
+    // A file being replaced is DataLiq's alone until the new one is in place;
+    // one another app has open is refused.
+    let target_lock = if split {
+        None
+    } else {
+        crate::filelock::lock_for_writing(&target)?
+    };
+    let reads_file = !engine.datasets.get(&req.dataset_id)?.cached;
+    let _source_lock = match (&req.source_path, reads_file) {
+        (Some(src), true) => crate::filelock::lock_for_reading(src)?,
+        _ => None,
+    };
     let partial = partial_path(&target);
     let _ = std::fs::remove_file(&partial);
     let _ = std::fs::remove_dir_all(&partial);
@@ -532,6 +553,8 @@ fn write_export(
     });
     match result {
         Ok((written, files)) => {
+            // Let go just before the swap (Windows can't replace a file held open).
+            drop(target_lock);
             std::fs::rename(&partial, &target)?;
             Ok(ExportOutcome {
                 path: target,

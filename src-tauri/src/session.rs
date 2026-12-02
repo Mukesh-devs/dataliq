@@ -104,12 +104,12 @@ impl Session {
 pub fn log_crash(log_dir: &Path, what: &str, detail: &str) {
     let path = log_dir.join(CRASH_LOG);
     let _ = std::fs::create_dir_all(log_dir);
-    if std::fs::metadata(&path).is_ok_and(|m| m.len() > CRASH_LOG_MAX) {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            let keep = &text[text.len() / 2..];
-            let start = keep.find("\n=== ").map(|i| i + 1).unwrap_or(0);
-            let _ = std::fs::write(&path, &keep[start..]);
-        }
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > CRASH_LOG_MAX)
+        && let Ok(text) = std::fs::read_to_string(&path)
+    {
+        let keep = &text[text.len() / 2..];
+        let start = keep.find("\n=== ").map(|i| i + 1).unwrap_or(0);
+        let _ = std::fs::write(&path, &keep[start..]);
     }
     let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)

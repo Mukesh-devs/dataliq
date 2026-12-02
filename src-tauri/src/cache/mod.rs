@@ -316,11 +316,11 @@ impl Cache {
         if let Ok(rd) = std::fs::read_dir(&self.dir) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
-                if let Some(key) = name.strip_suffix(".duckdb") {
-                    if let Some(meta) = self.lookup(key) {
-                        let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
-                        out.push((meta, bytes));
-                    }
+                if let Some(key) = name.strip_suffix(".duckdb")
+                    && let Some(meta) = self.lookup(key)
+                {
+                    let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    out.push((meta, bytes));
                 }
             }
         }

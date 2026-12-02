@@ -6,6 +6,7 @@
 
 mod open;
 mod profile;
+mod rows;
 mod selection;
 mod shape;
 mod sql;
@@ -17,6 +18,7 @@ pub use profile::{
     APPROX_TOP_DISTINCT, BINS, Bin, ColumnHistogram, ColumnProfile, EXACT_DISTINCT_ROWS,
     ProfileKind, TOP_VALUES,
 };
+pub use rows::{KeyCheck, MAX_ROW_REFS, RowRef};
 pub use selection::{MAX_SELECTION_RANGES, SelectionColumnStats, SelectionStats};
 pub use shape::{JsonShape, MAX_SHAPE_STATS, ShapeKind, ShapeNode};
 pub use sql::{

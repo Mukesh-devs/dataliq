@@ -512,6 +512,7 @@ fn a_saved_recipe_cleans_another_file_with_the_same_columns() {
             columns: fx.engine.dataset_columns(&fx.dataset.id).unwrap(),
             steps: steps.clone(),
         },
+        &[],
     )
     .unwrap();
 

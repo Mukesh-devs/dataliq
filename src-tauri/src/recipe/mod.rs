@@ -17,7 +17,7 @@ use crate::error::{AppError, Result};
 use crate::sources::ColumnMeta;
 use crate::view::{Filter, ProfileKind, Relation};
 
-pub use file::{RecipeFile, load_recipe, save_recipe, save_script};
+pub use file::{RecipeFile, load_recipe, save_edits, save_recipe, save_script};
 pub use sql::{MAX_TYPED_VALUES, convert, duckdb_type, step_sql};
 
 static NEXT_RECIPE: AtomicU64 = AtomicU64::new(1);

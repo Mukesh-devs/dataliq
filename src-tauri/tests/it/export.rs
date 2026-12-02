@@ -66,6 +66,8 @@ fn request(fx: &Fx, path: PathBuf, format: ExportFormat, options: ExportOptions)
         format,
         options,
         total_rows: None,
+        opened: Vec::new(),
+        source_path: None,
     }
 }
 
@@ -257,6 +259,8 @@ fn a_cancelled_export_leaves_no_file() {
             format,
             options: ExportOptions::default(),
             total_rows: Some(big.row_count),
+            opened: Vec::new(),
+            source_path: None,
         };
         let result = std::thread::scope(|s| {
             let job = s.spawn(|| export::export(engine, &exports, &req, "big", &|_| {}));
@@ -377,6 +381,8 @@ fn selected_rows_are_the_rows_the_grid_shows() {
                 ..Default::default()
             },
             total_rows: None,
+            opened: Vec::new(),
+            source_path: None,
         };
         export::export(engine, &Exports::default(), &req, "job", &|_| {}).unwrap();
         let got: Vec<(i64, i64)> = std::fs::read_to_string(&path)

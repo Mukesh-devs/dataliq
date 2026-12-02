@@ -5,7 +5,7 @@ description = "Open huge tabular files instantly"
 authors = ["DataLiq contributors"]
 license = "MIT"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [lib]
 # The `_lib` suffix avoids a name clash with the binary on Windows (see Tauri docs).

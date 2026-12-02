@@ -233,18 +233,26 @@ fn import_once(
     }
     // Reopen an unchanged file: attach the cached database (a damaged one
     // is deleted and the file imported again).
-    if caching {
-        if let Some(meta) = cache.lookup(&key) {
-            if let Some(ds) = attach_cached(engine, cache, &key, meta.row_count) {
-                cache.touch(&key);
-                return Ok(ImportOutcome {
-                    dataset: ds,
-                    from_cache: true,
-                    elapsed_ms: started.elapsed().as_millis() as u64,
-                });
-            }
-        }
+    if caching
+        && let Some(meta) = cache.lookup(&key)
+        && let Some(ds) = attach_cached(engine, cache, &key, meta.row_count)
+    {
+        cache.touch(&key);
+        return Ok(ImportOutcome {
+            dataset: ds,
+            from_cache: true,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        });
     }
+
+    // The file is locked for reading while it is imported, so another app
+    // can't change it half-way (and one that is writing it is named).
+    let _reading = match source.files.as_slice() {
+        [file] if !source.is_remote() && source.db.is_none() => {
+            crate::filelock::lock_for_reading(file)?
+        }
+        _ => None,
+    };
 
     let dir = if caching {
         cache.dir().to_path_buf()
@@ -253,13 +261,13 @@ fn import_once(
     };
     std::fs::create_dir_all(&dir)?;
     let needed = estimate_db_bytes(source, stamp.size);
-    if let Some(free) = cache::available_space(&dir) {
-        if free < needed.saturating_add(DISK_MARGIN) {
-            return Err(AppError::LowDisk {
-                needed,
-                available: free,
-            });
-        }
+    if let Some(free) = cache::available_space(&dir)
+        && free < needed.saturating_add(DISK_MARGIN)
+    {
+        return Err(AppError::LowDisk {
+            needed,
+            available: free,
+        });
     }
 
     let partial = dir.join(format!("{key}.duckdb.partial"));

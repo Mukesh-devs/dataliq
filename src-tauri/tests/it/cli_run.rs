@@ -40,6 +40,7 @@ fn a_recipe_is_applied_and_written_without_a_window() {
                 },
             ],
         },
+        &[],
     )
     .unwrap();
     let out = tmp.path().join("cities.parquet");

@@ -65,10 +65,11 @@ pub fn recipe_script(
     engine.recipe_script(&dataset_id, &steps, &reader, &labels.unwrap_or_default())
 }
 
-/// Saves a recipe as JSON at `path` (chosen in the save dialog).
+/// Saves a recipe as JSON at `path` (chosen in the save dialog); never over
+/// a file open in DataLiq (`opened`) or in another app.
 #[tauri::command]
-pub fn save_recipe(path: PathBuf, recipe: RecipeFile) -> Result<()> {
-    crate::recipe::save_recipe(&path, &recipe)
+pub fn save_recipe(path: PathBuf, recipe: RecipeFile, opened: Option<Vec<PathBuf>>) -> Result<()> {
+    crate::recipe::save_recipe(&path, &recipe, &opened.unwrap_or_default())
 }
 
 /// Reads a recipe saved with `save_recipe`.
@@ -79,6 +80,17 @@ pub fn load_recipe(path: PathBuf) -> Result<RecipeFile> {
 
 /// Saves a recipe's SQL script at `path` (a `.sql` file).
 #[tauri::command]
-pub fn save_recipe_script(path: PathBuf, script: String) -> Result<()> {
-    crate::recipe::save_script(&path, &script)
+pub fn save_recipe_script(
+    path: PathBuf,
+    script: String,
+    opened: Option<Vec<PathBuf>>,
+) -> Result<()> {
+    crate::recipe::save_script(&path, &script, &opened.unwrap_or_default())
+}
+
+/// Saves edits as a SQL script or a CSV list of changes (`.sql` / `.csv`),
+/// never over a file open in DataLiq (`opened`) or in another app.
+#[tauri::command]
+pub fn save_edits(path: PathBuf, text: String, opened: Option<Vec<PathBuf>>) -> Result<()> {
+    crate::recipe::save_edits(&path, &text, &opened.unwrap_or_default())
 }

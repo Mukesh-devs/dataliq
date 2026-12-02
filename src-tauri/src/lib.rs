@@ -10,6 +10,7 @@ pub mod disk;
 pub mod engine;
 pub mod error;
 pub mod export;
+pub mod filelock;
 pub mod import;
 pub mod mcp;
 pub mod open;
@@ -136,6 +137,7 @@ pub fn run() {
             commands::query::fetch_rows,
             commands::files::open_file,
             commands::files::source_stamps,
+            commands::files::bad_lines,
             commands::session::session_start,
             commands::session::session_save,
             commands::session::session_clear,
@@ -163,6 +165,8 @@ pub fn run() {
             commands::view::column_profile,
             commands::view::column_histograms,
             commands::view::selection_stats,
+            commands::view::row_refs,
+            commands::view::key_check,
             commands::view::json_shape,
             commands::view::view_sql,
             commands::sql::register_table,
@@ -191,6 +195,7 @@ pub fn run() {
             commands::recipe::save_recipe,
             commands::recipe::load_recipe,
             commands::recipe::save_recipe_script,
+            commands::recipe::save_edits,
             commands::compare::compare_files,
             commands::compare::compare_sql,
             commands::quality::data_quality,

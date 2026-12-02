@@ -33,19 +33,19 @@ impl CsvOptions {
             ("Quote", &self.quote),
             ("Escape", &self.escape),
         ] {
-            if let Some(v) = v {
-                if v.is_empty() || v.chars().count() > 4 {
-                    return Err(format!("{name} must be 1 to 4 characters."));
-                }
+            if let Some(v) = v
+                && (v.is_empty() || v.chars().count() > 4)
+            {
+                return Err(format!("{name} must be 1 to 4 characters."));
             }
         }
-        if let Some(e) = &self.encoding {
-            if !ENCODINGS.contains(&e.as_str()) {
-                return Err(format!(
-                    "Encoding must be one of: {}.",
-                    ENCODINGS.join(", ")
-                ));
-            }
+        if let Some(e) = &self.encoding
+            && !ENCODINGS.contains(&e.as_str())
+        {
+            return Err(format!(
+                "Encoding must be one of: {}.",
+                ENCODINGS.join(", ")
+            ));
         }
         Ok(())
     }

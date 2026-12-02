@@ -450,3 +450,207 @@ fn edit_steps_run_as_a_standalone_script() {
     assert_eq!(names, want);
     assert_eq!(names[0].as_deref(), Some("O'Neil"));
 }
+
+#[test]
+fn view_rows_are_found_as_file_rows() {
+    use dataliq_lib::view::{SortKey, ViewSpec};
+    let fx = fx();
+    let before = file_rows(&fx);
+    let key = RequestKey::default();
+    // Unfiltered: positions are the view's own.
+    let refs = fx
+        .engine
+        .row_refs(
+            &fx.dataset.id,
+            &ViewSpec::default(),
+            10,
+            13,
+            &["name".into()],
+            Some("id"),
+            &key,
+        )
+        .unwrap();
+    let found: Vec<u64> = refs.iter().map(|r| r.row).collect();
+    assert_eq!(found, [10, 11, 12]);
+    for r in &refs {
+        assert_eq!(r.values[0], before[r.row as usize][1]);
+        assert_eq!(r.key, before[r.row as usize][0]);
+    }
+    // Filtered and sorted: each view row maps back to its file row.
+    let spec = ViewSpec {
+        filters: vec![Filter {
+            column: "city".into(),
+            path: None,
+            op: FilterOp::Equals {
+                value: Param::Text("Paris".into()),
+            },
+            not: false,
+        }],
+        sort: vec![SortKey {
+            column: "amount".into(),
+            descending: true,
+        }],
+        ..ViewSpec::default()
+    };
+    let refs = fx
+        .engine
+        .row_refs(
+            &fx.dataset.id,
+            &spec,
+            0,
+            5,
+            &["city".into(), "amount".into()],
+            None,
+            &key,
+        )
+        .unwrap();
+    assert_eq!(refs.len(), 5);
+    let mut want: Vec<(usize, f64)> = before
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r[2].as_deref() == Some("Paris"))
+        .filter_map(|(i, r)| r[3].as_deref().map(|a| (i, a.parse::<f64>().unwrap())))
+        .collect();
+    want.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    for (r, (i, _)) in refs.iter().zip(&want) {
+        assert_eq!(r.row as usize, *i);
+        assert_eq!(r.values[0].as_deref(), Some("Paris"));
+        assert_eq!(r.values[1], before[*i][3]);
+    }
+    // An edit made through a found row lands on that row.
+    let first = &refs[0];
+    let out = apply(
+        &fx,
+        &[on(Step::EditCells {
+            key: None,
+            cells: vec![cell(first.row, "city", Some("Lyon"))],
+        })],
+    );
+    assert_eq!(
+        rows(&fx, &out)[first.row as usize][2].as_deref(),
+        Some("Lyon")
+    );
+    // Too many at once is refused.
+    assert!(
+        fx.engine
+            .row_refs(
+                &fx.dataset.id,
+                &ViewSpec::default(),
+                0,
+                200_000,
+                &[],
+                None,
+                &key
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn key_columns_are_checked() {
+    let fx = fx();
+    let key = RequestKey::default();
+    let id = fx.engine.key_check(&fx.dataset.id, "id", &key).unwrap();
+    assert_eq!((id.rows, id.distinct, id.empty), (1000, 1000, 0));
+    let city = fx.engine.key_check(&fx.dataset.id, "city", &key).unwrap();
+    assert!(city.distinct < 20, "{city:?}");
+    assert!(fx.engine.key_check(&fx.dataset.id, "nope", &key).is_err());
+}
+
+#[test]
+fn bad_lines_are_listed_as_written() {
+    use dataliq_lib::sources::{OpenOptions, Source};
+    let fx = fx();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.csv");
+    let mut text = String::from("id,name,amount\n");
+    for i in 1..=50 {
+        text.push_str(&format!("{i},name {i},{i}.5\n"));
+    }
+    text.push_str("51,too,many,values\n52,few\n53,\"ok, quoted\",1.0\n");
+    std::fs::write(&path, text).unwrap();
+    let mut options = OpenOptions::default();
+    options.csv.ignore_errors = true;
+    let source = Source::new(&path, options)
+        .unwrap()
+        .resolve_dialect(&fx.engine)
+        .unwrap();
+    let bad = source.bad_lines(&fx.engine, 100).unwrap();
+    assert_eq!(bad.total, 2, "{bad:?}");
+    assert_eq!(bad.good_rows, 51);
+    assert_eq!(bad.lines[0].line, 52);
+    assert_eq!(bad.lines[0].text, "51,too,many,values");
+    assert_eq!(bad.lines[0].reason, "TOO MANY COLUMNS");
+    assert_eq!(bad.lines[1].line, 53);
+    assert_eq!(bad.lines[1].text, "52,few");
+    assert_eq!(bad.lines[1].reason, "MISSING COLUMNS");
+    // Listed again from the same session: same answer.
+    assert_eq!(source.bad_lines(&fx.engine, 1).unwrap().lines.len(), 1);
+}
+
+#[test]
+fn edited_data_is_saved_only_as_a_new_file() {
+    use dataliq_lib::export::{self, ExportFormat, ExportRequest, Exports};
+    use dataliq_lib::view::ViewSpec;
+    let fx = fx();
+    let dir = tempfile::tempdir().unwrap();
+    let opened = dir.path().join("people.csv");
+    std::fs::write(&opened, "id\n1\n").unwrap();
+    let out = apply(
+        &fx,
+        &[on(Step::EditCells {
+            key: None,
+            cells: vec![cell(0, "name", Some("Edited"))],
+        })],
+    );
+    let request = |path: std::path::PathBuf| ExportRequest {
+        dataset_id: out.dataset.id.clone(),
+        spec: ViewSpec::default(),
+        labels: Default::default(),
+        path,
+        format: ExportFormat::Csv,
+        options: Default::default(),
+        total_rows: None,
+        opened: vec![opened.clone()],
+        source_path: Some(opened.clone()),
+    };
+    let run =
+        |req: &ExportRequest| export::export(&fx.engine, &Exports::default(), req, "j", &|_| {});
+    // Never over the opened file, however its path is written.
+    let same = dir.path().join(".").join("people.csv");
+    let err = run(&request(same)).unwrap_err().to_string();
+    assert!(err.contains("never changes the files it opens"), "{err}");
+    assert_eq!(std::fs::read_to_string(&opened).unwrap(), "id\n1\n");
+
+    // A new file is written whole.
+    let target = dir.path().join("people-edited.csv");
+    let done = run(&request(target.clone())).unwrap();
+    assert_eq!(done.rows, 1000);
+    let written = std::fs::read_to_string(&target).unwrap();
+    assert!(
+        written.lines().nth(1).unwrap().contains("Edited"),
+        "{written}"
+    );
+
+    // A file open in another app isn't written over.
+    std::fs::write(dir.path().join(".~lock.people-edited.csv#"), "x").unwrap();
+    let err = run(&request(target.clone())).unwrap_err().to_string();
+    assert!(err.contains("is open in LibreOffice"), "{err}");
+    std::fs::remove_file(dir.path().join(".~lock.people-edited.csv#")).unwrap();
+    // Nor one another holder has locked; once let go, it is replaced.
+    let other = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&target)
+        .unwrap();
+    other.lock().unwrap();
+    assert!(
+        run(&request(target.clone()))
+            .unwrap_err()
+            .to_string()
+            .contains("is open in another app")
+    );
+    other.unlock().unwrap();
+    assert!(run(&request(target.clone())).is_ok());
+    assert!(!dir.path().join("people-edited.csv.partial").exists());
+}

@@ -650,13 +650,12 @@ pub fn main() -> i32 {
                 "error": { "code": -32700, "message": format!("Parse error: {e}") }
             })),
         };
-        if let Some(reply) = reply {
-            if writeln!(stdout, "{reply}")
+        if let Some(reply) = reply
+            && writeln!(stdout, "{reply}")
                 .and_then(|()| stdout.flush())
                 .is_err()
-            {
-                break;
-            }
+        {
+            break;
         }
     }
     0

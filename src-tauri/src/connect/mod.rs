@@ -206,13 +206,13 @@ impl Connections {
         list.push(c.clone());
         list.sort_by(|a, b| a.name.cmp(&b.name));
         self.write(&list)?;
-        if let Some(p) = password {
-            if let Err(e) = keychain_entry(c).and_then(|k| {
+        if let Some(p) = password
+            && let Err(e) = keychain_entry(c).and_then(|k| {
                 k.set_password(p)
                     .map_err(|e| AppError::Query(e.to_string()))
-            }) {
-                tracing::warn!("password not kept in the keychain: {e}");
-            }
+            })
+        {
+            tracing::warn!("password not kept in the keychain: {e}");
         }
         Ok(())
     }
@@ -220,10 +220,10 @@ impl Connections {
     /// Forgets a saved connection and its password.
     pub fn forget(&self, name: &str) -> Result<()> {
         let mut list = self.read();
-        if let Some(c) = list.iter().find(|c| c.name == name) {
-            if let Ok(k) = keychain_entry(c) {
-                let _ = k.delete_credential();
-            }
+        if let Some(c) = list.iter().find(|c| c.name == name)
+            && let Ok(k) = keychain_entry(c)
+        {
+            let _ = k.delete_credential();
         }
         list.retain(|c| c.name != name);
         self.write(&list)
