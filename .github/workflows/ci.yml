@@ -58,7 +58,8 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets -- -D warnings
       - name: cargo test
-        run: cargo test
+        # Every group of tests, even after one fails: one run shows all there is to fix.
+        run: cargo test --no-fail-fast
       - name: pnpm lint
         run: pnpm lint
       - name: pnpm typecheck
