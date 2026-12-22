@@ -237,7 +237,13 @@ fn exports_go_only_into_shared_folders_as_new_files() {
 fn the_binary_serves_mcp_over_stdio() {
     let tmp = tempfile::tempdir().unwrap();
     let (shared, _) = folders(tmp.path());
-    let config_home = tmp.path().join("config");
+    // The app's own folders, inside the temporary one (see `app_paths`).
+    let (config_home, data_home) = if cfg!(target_os = "macos") {
+        let support = tmp.path().join("Library/Application Support");
+        (support.clone(), support)
+    } else {
+        (tmp.path().join("config"), tmp.path().join("data"))
+    };
     let settings = config_home.join("app.dataliq.desktop");
     std::fs::create_dir_all(&settings).unwrap();
     let write = |enabled: bool| {
@@ -252,7 +258,9 @@ fn the_binary_serves_mcp_over_stdio() {
         Command::new(env!("CARGO_BIN_EXE_dataliq"))
             .arg("mcp")
             .env("XDG_CONFIG_HOME", &config_home)
-            .env("XDG_DATA_HOME", tmp.path().join("data"))
+            .env("XDG_DATA_HOME", &data_home)
+            .env("HOME", tmp.path())
+            .env("DATALIQ_TEST_HOME", tmp.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -313,6 +321,6 @@ fn the_binary_serves_mcp_over_stdio() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
     // Its calls are in the app's data folder.
-    let log = tmp.path().join("data/app.dataliq.desktop/mcp-log.jsonl");
+    let log = data_home.join("app.dataliq.desktop/mcp-log.jsonl");
     assert_eq!(std::fs::read_to_string(log).unwrap().lines().count(), 2);
 }

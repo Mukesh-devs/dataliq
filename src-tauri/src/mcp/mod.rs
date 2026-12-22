@@ -71,6 +71,19 @@ impl McpConfig {
 /// The app's settings file and data folder, as the app itself uses them.
 pub fn app_paths() -> (Option<PathBuf>, Option<PathBuf>) {
     let id = "app.dataliq.desktop";
+    // Tests give the binary folders of their own: XDG_* on Linux and HOME on
+    // macOS, but Windows' can't be moved. Never in a released build.
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(home) = std::env::var_os("DATALIQ_TEST_HOME").map(PathBuf::from) {
+        return (
+            Some(
+                home.join("config")
+                    .join(id)
+                    .join(crate::settings::SETTINGS_FILE),
+            ),
+            Some(home.join("data").join(id)),
+        );
+    }
     (
         dirs::config_dir().map(|d| d.join(id).join(crate::settings::SETTINGS_FILE)),
         dirs::data_dir().map(|d| d.join(id)),
