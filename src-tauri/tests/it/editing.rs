@@ -650,7 +650,8 @@ fn edited_data_is_saved_only_as_a_new_file() {
             .to_string()
             .contains("is open in another app")
     );
-    other.unlock().unwrap();
+    // Closed there (on Windows, unlocking isn't enough while it's still open for writing).
+    drop(other);
     assert!(run(&request(target.clone())).is_ok());
     assert!(!dir.path().join("people-edited.csv.partial").exists());
 }

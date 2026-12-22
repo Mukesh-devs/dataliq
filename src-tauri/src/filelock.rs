@@ -234,7 +234,9 @@ mod tests {
                 .to_string()
                 .contains("is open in another app")
         );
-        other.unlock().unwrap();
+        // Closed there. (Unlocking isn't enough on Windows: a file open for
+        // writing in another app counts as being changed.)
+        drop(other);
         // Readers share: two can read at once, a writer can't.
         let a = lock_for_reading(&file).unwrap();
         assert!(lock_for_reading(&file).unwrap().is_some());
