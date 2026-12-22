@@ -44,6 +44,11 @@ Change values, exactly, without ever touching the opened file.
 - The cell menu puts editing right after copying.
 - Building from source needs Rust 1.89 or newer.
 
+### Fixed
+
+- On Windows, DataLiq now checks for free disk space before a big import or export and says
+  when it won't fit, as it already did on macOS and Linux.
+
 ## [2.0.0] - 2026-11-19
 
 A window that behaves like a code editor's: nothing spills out of it, scroll bars only where

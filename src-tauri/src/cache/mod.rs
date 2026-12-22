@@ -398,9 +398,18 @@ impl Cache {
     }
 }
 
+/// `path` as the list of drives writes it. On Windows a real path comes back
+/// as `\\?\C:\…`, which is not "in" the drive `C:\` when they are compared.
+fn on_its_drive(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// Free bytes on the disk that holds `dir` (None if unknown).
 pub fn available_space(dir: &Path) -> Option<u64> {
-    let dir = std::fs::canonicalize(dir).ok()?;
+    let dir = on_its_drive(std::fs::canonicalize(dir).ok()?);
     let disks = sysinfo::Disks::new_with_refreshed_list();
     disks
         .iter()
@@ -592,6 +601,19 @@ mod tests {
     #[test]
     fn free_space_is_known_for_temp_dir() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(available_space(dir.path()).unwrap_or(1) > 0);
+        // Known on every system: without it, nothing warns about a full disk.
+        assert!(available_space(dir.path()).unwrap() > 0);
+    }
+
+    #[test]
+    fn a_real_path_is_on_its_drive() {
+        let plain = |p: &str| on_its_drive(PathBuf::from(p));
+        assert_eq!(plain(r"\\?\C:\Users\me"), PathBuf::from(r"C:\Users\me"));
+        // A network folder has no drive; other paths are as they were.
+        assert_eq!(
+            plain(r"\\?\UNC\server\share"),
+            PathBuf::from(r"\\?\UNC\server\share")
+        );
+        assert_eq!(plain("/home/me"), PathBuf::from("/home/me"));
     }
 }
