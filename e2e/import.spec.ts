@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { gridCell, mockTauri } from "./tauri-mock";
+import { gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 const ROWS = 48_210_331;
 
@@ -23,10 +23,7 @@ test("background import shows progress, then the grid switches to the full data"
     fetchRows: buildPage,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   // Preview first.
   await expect(gridCell(page, "Alice")).toBeAttached();
   const bar = page.getByRole("progressbar", { name: "Importing full file" });
@@ -42,10 +39,7 @@ test("cancelling an import keeps the preview", async ({ page }) => {
   // No import plan: the import never finishes on its own.
   await mockTauri(page, { dialogPaths: ["/data/semicolon.csv"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("progressbar")).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   const cancelled = await page.evaluate(() =>
@@ -69,10 +63,7 @@ test("the grid loads pages after the import even when the row count is unchanged
     fetchRows: buildPage,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(gridCell(page, "Alice")).toBeAttached();
   await expect(page.getByRole("status")).toContainText("3 rows · imported in");
   await expect(gridCell(page, "name 1")).toBeAttached();

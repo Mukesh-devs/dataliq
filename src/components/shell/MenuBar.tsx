@@ -49,7 +49,7 @@ function Items({ items, onRun }: { items: ResolvedItem[]; onRun: (id: string) =>
 }
 
 /**
- * The menu bar on Windows and Linux, at the start of the tab row (macOS has
+ * The menu bar on Windows and Linux, at the start of the top row (macOS has
  * the native one). Alt on its own or F10 moves the focus to it, as in native
  * apps; arrows then move between menus and items.
  */

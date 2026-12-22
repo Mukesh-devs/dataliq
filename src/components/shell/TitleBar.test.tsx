@@ -51,17 +51,25 @@ describe("TitleBar", () => {
     expect(onTogglePanel).toHaveBeenCalledWith("bottom");
   });
 
-  it("shares its row with the tabs under the system's title bar, and doesn't move the window", () => {
-    render(
+  it("is the same row under the system's title bar, without the icon and moving the window", () => {
+    const row = (own: boolean) => (
       <TitleBar
-        own={false}
-        tabs={<div role="tablist" aria-label="Open files" />}
+        own={own}
+        menu={<nav aria-label="Menu bar">File Edit</nav>}
+        search={<input aria-label="Search commands" />}
         panels={panels}
         onTogglePanel={() => {}}
-      />,
+      />
     );
-    expect(screen.getByRole("tablist", { name: "Open files" })).toBeInTheDocument();
-    expect(screen.getByRole("banner")).not.toHaveAttribute("data-tauri-drag-region");
+    const { container, rerender } = render(row(true));
+    const columns = screen.getByRole("banner").className;
+    expect(container.querySelector("img")).toBeInTheDocument();
+    rerender(row(false));
+    expect(screen.getByRole("banner").className).toBe(columns);
+    expect(screen.getByRole("navigation", { name: "Menu bar" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Search commands" })).toBeInTheDocument();
+    expect(container.querySelector("img")).not.toBeInTheDocument();
+    expect(container.querySelector("[data-tauri-drag-region]")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Window" })).not.toBeInTheDocument();
   });
 });

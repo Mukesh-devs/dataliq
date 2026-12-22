@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, gridCell, mockTauri } from "./tauri-mock";
+import { fileShown, gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 interface Spec {
   filters?: { column: string; op: string; [k: string]: unknown }[];
@@ -38,10 +38,7 @@ async function openImported(page: Page) {
       ].filter((v) => column === "name" && (!search || (v.value ?? "").includes(search))),
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
 }
@@ -135,10 +132,7 @@ test("filters chosen during the import apply when it finishes", async ({ page })
     },
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(gridCell(page, "Alice")).toBeAttached();
   const bar = page.getByRole("toolbar", { name: "Filters" });
   await bar.getByRole("button", { name: "Add filter" }).click();

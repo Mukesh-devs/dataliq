@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { mockTauri } from "./tauri-mock";
+import { mockTauri, openFileButton } from "./tauri-mock";
 
 /** A file with 2,000 number columns. */
 const WIDTH = 2000;
@@ -39,10 +39,7 @@ test("a 2,000-column file: the sidebar lists only rows in view, charts only colu
     },
   });
   await p.goto("/");
-  await p
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(p).click();
   await expect(p.getByRole("status")).toContainText("20 rows");
 
   const list = p.getByRole("list", { name: "Columns" });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, mockTauri } from "./tauri-mock";
+import { fileShown, mockTauri, openFileButton } from "./tauri-mock";
 
 function buildPage(start: number, count: number): string {
   const table = tableFromArrays({
@@ -48,12 +48,7 @@ async function open(page: Page) {
     }),
   });
   await page.goto("/");
-  // The Home page's button (with DataLiq's own title bar, the tab row's + is in main too).
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .last()
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status").first()).toContainText("1,000 rows");
   await fileShown(page);
   return (await page.getByTestId("data-grid").boundingBox())!;
@@ -250,6 +245,46 @@ test("DataLiq's own title bar: one row, the tabs below it, the window's buttons 
   // Nothing sticks out of the window.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const titleBar of ["custom", "system"])
+  test(`the layout is the same with either title bar: menus, search in the middle, tabs below (${titleBar})`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (t) => localStorage.setItem("dataliq.settings", JSON.stringify({ state: { titleBar: t } })),
+      titleBar,
+    );
+    await open(page);
+    const bar = page.getByRole("banner");
+    const box = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!;
+    for (const [width, height] of [
+      [1920, 1000],
+      [1280, 800],
+      [1024, 640],
+      [720, 480],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const row = await box(bar);
+      const menus = await box(bar.getByRole("menubar", { name: "Menu bar" }));
+      // The box around the text.
+      const search = await box(
+        bar.getByRole("combobox", { name: "Search commands" }).locator(".."),
+      );
+      const panels = await box(bar.getByRole("group", { name: "Panels" }));
+      const tabs = await box(page.getByRole("tablist", { name: "Open files" }));
+      const sidebar = await box(page.getByRole("complementary", { name: "Sidebar" }));
+      // One row: menus, search, panels, without overlapping.
+      expect(row.y).toBe(0);
+      expect(menus.x + menus.width).toBeLessThanOrEqual(search.x);
+      expect(search.x + search.width).toBeLessThanOrEqual(panels.x);
+      // The search is in the middle of the window where there's room for it.
+      if (width >= 1280)
+        expect(Math.abs(search.x + search.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+      // The tabs start right under that row, beside the sidebar.
+      expect(tabs.y).toBe(row.y + row.height);
+      expect(Math.abs(tabs.x - (sidebar.x + sidebar.width))).toBeLessThanOrEqual(1);
+    }
+  });
 
 test("the window itself never scrolls; the status bar's buttons fit in it", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 480 });

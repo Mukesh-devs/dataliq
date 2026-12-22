@@ -37,6 +37,10 @@ Change values, exactly, without ever touching the opened file.
   has open: it says so and asks for another name. A file being replaced is locked until the
   new one is in place, and files are locked for reading while DataLiq reads them, so another
   app can't change them half-way.
+- The window has one layout everywhere: the menus, the search in the middle and the panel
+  buttons in the top row, and the file tabs on their own row above the file. Before, with the
+  system's title bar the tabs were squeezed in beside the menus and the search was pushed to
+  the right. Settings › Appearance › Title bar now only chooses who draws the window's frame.
 - The cell menu puts editing right after copying.
 - Building from source needs Rust 1.89 or newer.
 

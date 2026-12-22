@@ -16,11 +16,6 @@ interface TabBarProps {
   onOpen: () => void;
   /** The Settings tab, after the files' tabs while it's open. */
   settings?: { active: boolean; onSelect: () => void; onClose: () => void };
-  /**
-   * "row": the tabs' own row above the file, beside the sidebar (with
-   * DataLiq's own title bar). "inline": inside the title bar's row.
-   */
-  variant?: "row" | "inline";
 }
 
 /** The Settings tab's id among the tabs. */
@@ -35,20 +30,13 @@ interface Item {
 }
 
 /**
- * The open files' tabs. Flat tabs side by side; the one in front takes the
+ * The open files' tabs, on their own row above the file, beside the sidebar.
+ * Flat tabs side by side; the one in front takes the
  * file's background and a line in the brand colour on top, so it joins the
  * file below. Many tabs scroll sideways (the wheel scrolls them too) instead
  * of pushing the window wider.
  */
-export function TabBar({
-  tabs,
-  activeId,
-  onSelect,
-  onClose,
-  onOpen,
-  settings,
-  variant = "inline",
-}: TabBarProps) {
+export function TabBar({ tabs, activeId, onSelect, onClose, onOpen, settings }: TabBarProps) {
   const items: Item[] = tabs.map((tab) => ({
     id: tab.id,
     title: tab.title,
@@ -71,15 +59,8 @@ export function TabBar({
   }, [current]);
 
   return (
-    <div
-      className={cn(
-        "flex min-w-0 items-stretch",
-        variant === "row"
-          ? // The line under the tabs; the tab in front covers it.
-            "h-[var(--tab-height)] shrink-0 bg-surface shadow-[inset_0_-1px_0_var(--border)]"
-          : "h-full flex-1",
-      )}
-    >
+    // The shadow is the line under the tabs; the tab in front covers it.
+    <div className="flex h-[var(--tab-height)] min-w-0 shrink-0 items-stretch bg-surface shadow-[inset_0_-1px_0_var(--border)]">
       <div
         ref={list}
         role="tablist"

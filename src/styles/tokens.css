@@ -13,7 +13,7 @@
   /* Density: grid row height and chrome padding. */
   --row-height: 28px;
   --chrome-height: 36px;
-  /* The file tabs' row (below DataLiq's own title bar). */
+  /* The file tabs' row, above the file. */
   --tab-height: 35px;
 }
 

@@ -487,7 +487,7 @@ export function SettingsPage() {
                     <Field
                       label="Title bar"
                       terms="window frame caption menu row"
-                      hint="DataLiq's own puts the menus, search and window buttons in one row, with the tabs below. The system's brings back your desktop's title bar."
+                      hint="DataLiq's own puts the window buttons in the row with the menus and search. The system's adds your desktop's title bar above that row."
                     >
                       <select
                         className={`${inputClass} w-48`}

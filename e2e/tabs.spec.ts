@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { emitEvent, fileShown, gridCell, listening, mockTauri } from "./tauri-mock";
+import { emitEvent, fileShown, gridCell, listening, mockTauri, openFileButton } from "./tauri-mock";
 
 const tab = (page: import("@playwright/test").Page, name: string) =>
   page.getByRole("tab", { name, exact: true });
@@ -10,10 +10,7 @@ test("open three files, switch and close tabs, then reopen from recent files", a
   });
   await page.goto("/");
   // Two files from one dialog, a third with Ctrl+O.
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(tab(page, "semicolon.csv")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Control+o");
   await expect(tab(page, "nulls.csv")).toHaveAttribute("aria-selected", "true");
@@ -95,10 +92,7 @@ test("files from the command line open at startup and from a second launch", asy
 test("Settings is a tab beside the files", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/comma.csv"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await fileShown(page);
 
   await page.keyboard.press("Control+,");

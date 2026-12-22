@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { gridCell, gridHeader, mockTauri } from "./tauri-mock";
+import { gridCell, gridHeader, mockTauri, openFileButton } from "./tauri-mock";
 
 test("open a CSV from the dialog and see the preview", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/semicolon.csv"] });
@@ -7,10 +7,7 @@ test("open a CSV from the dialog and see the preview", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("Ready");
   // The engine's version is in Help › About, not the status bar.
   await expect(page.getByRole("status")).not.toContainText("DuckDB");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("tab", { name: "semicolon.csv" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -23,10 +20,7 @@ test("open a CSV from the dialog and see the preview", async ({ page }) => {
 test("import settings show detected values and re-open with overrides", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/semicolon.csv"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await page.getByRole("button", { name: "Import settings" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
@@ -46,20 +40,14 @@ test("import settings show detected values and re-open with overrides", async ({
 test("errors are shown in plain words", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/missing.csv"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("alert")).toContainText("File not found: /data/missing.csv");
 });
 
 test("nested JSON values expand into pretty-printed JSON", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/nested.json"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   // The accessible mirror carries the pretty-printed value.
   await expect(
     page.locator('td[role="gridcell"]').filter({ hasText: '"city": "Berlin"' }),
@@ -73,10 +61,7 @@ test("nested JSON values expand into pretty-printed JSON", async ({ page }) => {
 test("Excel files show a sheet picker and header row choice", async ({ page }) => {
   await mockTauri(page, { dialogPaths: ["/data/multi_sheet.xlsx"] });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByLabel("Sheet", { exact: true })).toHaveValue("Orders");
   await expect(page.getByLabel("Header row", { exact: true })).toHaveValue("1");
   await expect(gridCell(page, "Alice")).toBeAttached();

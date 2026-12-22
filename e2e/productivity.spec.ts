@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { mockTauri } from "./tauri-mock";
+import { mockTauri, openFileButton } from "./tauri-mock";
 
 function buildPage(start: number, count: number): string {
   const table = tableFromArrays({
@@ -35,10 +35,7 @@ async function open(
     ...extra,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status")).toContainText(" rows ·");
   return (await page.getByTestId("data-grid").boundingBox())!;
 }

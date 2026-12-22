@@ -778,7 +778,6 @@ export function App() {
           ? { active: settingsActive, onSelect: () => showSettings(), onClose: closeSettings }
           : undefined
       }
-      variant={ownTitleBar ? "row" : "inline"}
     />
   );
 
@@ -789,14 +788,13 @@ export function App() {
         own={ownTitleBar}
         controls={ownTitleBar && inAppWindow()}
         menu={isMac ? undefined : <AppMenus />}
-        tabs={ownTitleBar ? undefined : tabBar}
         search={
           <CommandSearch
             request={palette}
             // A click or typing opens it with what's typed; closing forgets it.
             onOpen={(query) => setPalette((p) => p ?? { query })}
             onClose={() => setPalette(null)}
-            className={ownTitleBar ? "w-full min-w-0" : "w-56 shrink-0"}
+            className="w-full min-w-0"
           />
         }
         panels={{ left: sidebar, right: profileOpen, bottom: sqlOpen }}
@@ -835,8 +833,8 @@ export function App() {
           />
         )}
         <main className="relative flex min-w-0 flex-1 flex-col bg-bg">
-          {/* With DataLiq's own title bar, the tabs get their own row, beside the sidebar. */}
-          {ownTitleBar && tabBar}
+          {/* The tabs' own row, beside the sidebar. */}
+          {tabBar}
           <CrashNotice />
           {/* Kept while it's open, so its search and place survive a visit to a file. */}
           {settingsOpen && (

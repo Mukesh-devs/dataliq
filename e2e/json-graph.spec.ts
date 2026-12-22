@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { mockTauri } from "./tauri-mock";
+import { mockTauri, openFileButton } from "./tauri-mock";
 
 /** nested.json's three records as DuckDB read them (the recorded preview). */
 const recorded = (
@@ -30,10 +30,7 @@ async function open(page: Page, path = "/data/nested.json") {
     }),
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("tab", { name: new RegExp(path.split("/").pop()!) })).toBeVisible();
 }
 
@@ -111,10 +108,7 @@ test("Parquet files with nested columns get the graph view too", async ({ page }
     fetchRows: () => recorded["/data/types.parquet"]!.preview,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await page
     .getByRole("radiogroup", { name: "Show" })
     .getByRole("radio", { name: "Graph" })

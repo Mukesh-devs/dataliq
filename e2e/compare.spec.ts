@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { gridCell, mockTauri } from "./tauri-mock";
+import { gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 const STATUS = ["changed", "removed", "changed", "added"];
 
@@ -94,10 +94,7 @@ test("compare two open files: counts, filtered rows, highlighted cells", async (
     comparison,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(status(page)).toContainText("1,000 rows");
   await page.keyboard.press("Control+o");
   await expect(page.getByRole("tab", { name: /semicolon\.csv/ })).toBeVisible();

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { gridCell, mockTauri } from "./tauri-mock";
+import { gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 interface Spec {
   search?: string;
@@ -32,10 +32,7 @@ test("Ctrl+F searches text columns; Escape clears", async ({ page }) => {
     },
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   const status = page.getByRole("status");
   await expect(status).toContainText("1,000 rows");
   await page.getByTestId("data-grid").click({ position: { x: 300, y: 80 } });
@@ -87,10 +84,7 @@ test("shortcuts right after a click on the grid keep their focus on slow frames"
     views: () => 42,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status")).toContainText("1,000 rows");
   const grid = page.getByTestId("data-grid");
 

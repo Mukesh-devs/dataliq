@@ -1372,8 +1372,8 @@ accent colour, many tabs scrolling sideways instead of widening the window.
   ("orders.csv — DataLiq"), so the taskbar and Alt+Tab say which file is
   open now that the name isn't written at the top.
 - **A way back.** Settings › Appearance › Title bar: "The system's" turns
-  the system's bar back on at once and puts the tabs back in DataLiq's row,
-  as before. Linux keeps the system's bar unless that setting asks
+  the system's bar back on at once. (The tabs went back in DataLiq's row
+  with it until D91.) Linux keeps the system's bar unless that setting asks
   otherwise, because desktops there differ more; macOS keeps its own (its
   menus are in the screen's menu bar already) until its version is tried
   on a Mac.
@@ -1598,3 +1598,22 @@ error when a file fails to open, and from the toolbar while bad rows are
 ignored; lines can be copied, the list saved, and a line fixed and added as
 a row (after the others: DuckDB keeps no line numbers for good rows, so the
 row can't go back in its place).
+
+## D91 — One window layout, whoever draws the title bar
+
+D81 kept two layouts: with DataLiq's own title bar, the menus, the centred
+search and the tabs on a row below; with the system's, everything in one
+row, the tabs beside the menus and a small search at the right. The second
+is the default on Linux and macOS, and the setting is kept per web origin,
+so the same computer could show one layout in the installed app and the
+other in a development build. It looked like a different app, and with a
+few files open the tabs crowded the menus and the search.
+
+- The top row (menus, search in the middle, panel buttons) and the tab row
+  above the file are now the same everywhere, as in VS Code. The Title bar
+  setting only decides the window's frame: with DataLiq's own, the top row
+  also has the app's icon and the window buttons and moves the window.
+- It costs one row (35 px) with the system's title bar. A second layout to
+  save it isn't worth its own look, tests and bugs.
+- A browser test measures both settings at four window sizes: nothing in
+  the top row overlaps, the search is in the middle, the tabs are under it.

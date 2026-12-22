@@ -14,7 +14,7 @@ interface CommandSearchProps {
   /** Asks to open it (a click, or typing in the box) with the text so far. */
   onOpen: (query: string) => void;
   onClose: () => void;
-  /** Its width: the title bar's middle, or a fixed width beside the tabs. */
+  /** Its width (it fills the title bar's middle). */
   className?: string;
 }
 

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { gridCell, mockTauri } from "./tauri-mock";
+import { gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 const ROWS = 50_000_000;
 const fetched: [number, number][] = [];
@@ -25,10 +25,7 @@ async function openBigFile(page: Page) {
     fetchRows: buildPage,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status")).toContainText("50,000,000 rows");
   await expect(page.getByTestId("data-grid")).toBeVisible();
 }

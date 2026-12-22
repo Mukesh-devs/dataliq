@@ -7,9 +7,9 @@ export type ThemePreference = "system" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 export type Density = "comfortable" | "compact";
 /**
- * "custom": DataLiq draws the title bar itself, one row with the menus, search
- * and window buttons (the system's is hidden). "system": the desktop's own
- * title bar, with the tabs in DataLiq's row below it.
+ * "custom": DataLiq's top row (menus, search, panels) is the window's title
+ * bar too, with the window buttons (the system's is hidden). "system": the
+ * desktop's own title bar above that row. The tabs are on the row below in both.
  */
 export type TitleBarStyle = "custom" | "system";
 /** The sidebar's sections that fold away. */

@@ -20,17 +20,20 @@ describe("App shell", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Ready");
   });
 
-  it("puts the tabs in their own row above the file with DataLiq's own title bar", () => {
-    act(() => useSettings.setState({ titleBar: "custom" }));
-    render(<App />);
-    const bar = screen.getByRole("banner");
-    expect(within(bar).queryByRole("tablist")).not.toBeInTheDocument();
-    expect(
-      within(screen.getByRole("main")).getByRole("tablist", { name: "Open files" }),
-    ).toBeInTheDocument();
-    act(() => useSettings.setState({ titleBar: "system" }));
-    expect(within(screen.getByRole("banner")).getByRole("tablist")).toBeInTheDocument();
-  });
+  it.each(["custom", "system"] as const)(
+    "keeps the menus and search on top and the tabs in a row above the file (%s title bar)",
+    (titleBar) => {
+      act(() => useSettings.setState({ titleBar }));
+      render(<App />);
+      const bar = within(screen.getByRole("banner"));
+      expect(bar.getByRole("menubar", { name: "Menu bar" })).toBeInTheDocument();
+      expect(bar.getByRole("combobox", { name: "Search commands" })).toBeInTheDocument();
+      expect(bar.queryByRole("tablist")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole("main")).getByRole("tablist", { name: "Open files" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("keeps the engine's version out of the status bar", () => {
     act(() => useEngine.setState({ version: "v1.5.6", error: null }));
@@ -44,9 +47,11 @@ describe("App shell", () => {
     expect(
       screen.getByRole("heading", { name: "Drop a CSV, Parquet, JSON or Excel file" }),
     ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("main")).getByRole("button", { name: /Open file/ }),
-    ).toBeVisible();
+    // The tab row's + and the drop zone's own button.
+    const open = within(screen.getByRole("main")).getAllByRole("button", { name: /Open file/ });
+    expect(open).toHaveLength(2);
+    expect(open[1]).toHaveTextContent("Open file");
+    expect(open[1]).toBeVisible();
     expect(screen.getByText("Files you open will show up here.")).toBeInTheDocument();
   });
 

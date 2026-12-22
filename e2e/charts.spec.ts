@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, mockTauri } from "./tauri-mock";
+import { fileShown, mockTauri, openFileButton } from "./tauri-mock";
 
 function buildPage(start: number, count: number): string {
   const table = tableFromArrays({
@@ -100,10 +100,7 @@ async function open(page: Page, savePaths: string[] = []) {
     charts,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, gridHeader, mockTauri } from "./tauri-mock";
+import { fileShown, gridHeader, mockTauri, openFileButton } from "./tauri-mock";
 
 function buildPage(start: number, count: number): string {
   const table = tableFromArrays({
@@ -28,10 +28,7 @@ async function open(page: Page) {
     fetchRows: buildPage,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
   await expect.poll(() => headers(page)).toEqual(["id", "name", "amount", "joined"]);

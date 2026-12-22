@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, mockTauri } from "./tauri-mock";
+import { fileShown, mockTauri, openFileButton } from "./tauri-mock";
 
 const ipc = (cols: Parameters<typeof tableFromArrays>[0]) =>
   Buffer.from(tableToIPC(tableFromArrays(cols), "stream")).toString("base64");
@@ -34,10 +34,7 @@ async function open(page: Page, paths = ["/data/comma.csv"]) {
     sql: () => ipc({ name: ["name 0", "name 1"], rows: Int32Array.from([5, 7]) }),
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
 }

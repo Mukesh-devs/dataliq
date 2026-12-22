@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { mockTauri } from "./tauri-mock";
+import { mockTauri, openFileButton } from "./tauri-mock";
 
 function buildPage(start: number, count: number): string {
   const table = tableFromArrays({
@@ -62,10 +62,7 @@ test("quality warnings show their rows, fix them, and list duplicates in SQL", a
     }),
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   const status = page.getByRole("contentinfo").getByRole("status");
   await expect(status).toContainText("1,000 rows");
 

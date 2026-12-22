@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, gridCell, mockTauri } from "./tauri-mock";
+import { fileShown, gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 type Cell = { row?: number; key?: string; column: string; value: string | null; old?: string };
 type Step = Record<string, unknown> & { op: string; enabled?: boolean; cells?: Cell[] };
@@ -87,10 +87,7 @@ async function open(page: Page, more: Partial<Parameters<typeof mockTauri>[1]> =
     rowRefs,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
   await expect(gridCell(page, "name 1")).toBeAttached();

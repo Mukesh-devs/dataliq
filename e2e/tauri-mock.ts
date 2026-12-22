@@ -659,6 +659,14 @@ export function gridHeader(page: Page, text: string) {
     .filter({ hasText: new RegExp(`^${text}$`) });
 }
 
+/** The Home page's "Open file" button (the tab row's + has the same name, and comes first). */
+export function openFileButton(page: Page) {
+  return page
+    .getByRole("main")
+    .getByRole("button", { name: /Open file/ })
+    .last();
+}
+
 /**
  * Waits until the open file's view is on screen. The status bar shows the
  * file first; the view loads on first use (decision D54), and its commands

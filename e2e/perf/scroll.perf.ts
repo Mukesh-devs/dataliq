@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { gridCell, mockTauri } from "../tauri-mock";
+import { gridCell, mockTauri, openFileButton } from "../tauri-mock";
 
 // Grid scroll budget: about 60 fps, no blank pages longer than 100 ms.
 // On demand: `pnpm e2e:perf`. Runs in headless Chromium with the backend
@@ -47,10 +47,7 @@ test("50M rows: scroll frame rate and page wait", async ({ page }) => {
     };
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(gridCell(page, "name 1")).toBeAttached();
   const box = (await page.getByTestId("data-grid").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

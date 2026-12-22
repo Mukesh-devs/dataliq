@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { fileShown, gridCell, mockTauri } from "./tauri-mock";
+import { fileShown, gridCell, mockTauri, openFileButton } from "./tauri-mock";
 
 type Step = Record<string, unknown> & { op: string; enabled?: boolean };
 
@@ -69,10 +69,7 @@ async function open(page: Page) {
     recipes,
   });
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(page.getByRole("contentinfo").getByRole("status")).toContainText("1,000 rows");
   await fileShown(page);
 }
@@ -178,10 +175,7 @@ test("save a recipe, export it as SQL, and load it onto another file", async ({ 
   });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: /Open file/ })
-    .click();
+  await openFileButton(page).click();
   await expect(status(page)).toContainText("1,000 rows");
   await page.getByRole("button", { name: /^Clean/ }).click();
   await form(page).getByLabel("Column").selectOption("name");
