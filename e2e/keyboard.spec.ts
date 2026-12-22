@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { tableFromArrays, tableToIPC } from "apache-arrow";
-import { mockTauri } from "./tauri-mock";
+import { fileShown, mockTauri } from "./tauri-mock";
 
 /**
  * A keyboard-only walkthrough: no mouse from start to end. Each step checks
@@ -54,6 +54,8 @@ test("open, sort, filter, search, query and set up the app with the keyboard onl
   // Open a file.
   await page.keyboard.press("Control+o");
   await expect(page.getByRole("status").first()).toContainText("1,000 rows");
+  // The palette has the file's commands once its view is on screen.
+  await fileShown(page);
 
   // Sort and filter from the command palette.
   await palette(page, "sort by amount descending");
