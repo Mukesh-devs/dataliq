@@ -203,6 +203,10 @@ test("a big selection is added up by the engine", async ({ page }) => {
     }),
   });
   await page.mouse.click(box.x + 350, box.y + 60);
+  // The grid takes the keyboard on the frame after a click: a slow machine needs the wait.
+  await expect
+    .poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-testid="data-grid"]')))
+    .toBe(true);
   await page.keyboard.press("Control+a");
   const stats = page.getByRole("group", { name: "Selection statistics" });
   await expect(stats).toContainText("Sum:624,987,500");

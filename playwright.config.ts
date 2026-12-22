@@ -17,6 +17,10 @@ export default defineConfig({
     baseURL: "http://localhost:4173",
     viewport: { width: 1280, height: 800 },
     trace: "retain-on-failure",
+    // Text drawn the same on every Linux machine, whatever its font settings: letters keep
+    // their own widths and grey edges. GitHub's round the widths and colour the edges, which
+    // moves the text in the screenshots.
+    launchOptions: { args: ["--font-render-hinting=none", "--disable-lcd-text"] },
   },
   projects: [
     {
